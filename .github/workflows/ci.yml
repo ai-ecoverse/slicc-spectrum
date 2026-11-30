@@ -24,6 +24,7 @@ jobs:
     uses: ai-ecoverse/slicc-shared-web/.github/workflows/pipeline.yml@v2.20.0
     secrets: inherit
     with:
+      node-version: '>=26.13.0 <27'
       timeout-minutes: 35
       lint: node .github/scripts/gate.mjs lint "npm run lint"
       test: TEST_CONCURRENCY=4 npm test
