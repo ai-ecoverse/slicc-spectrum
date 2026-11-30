@@ -106,7 +106,7 @@
     "micromark-extension-gfm-table": "2.1.2",
     "micromark-extension-gfm-task-list-item": "2.1.0",
     "monocart-coverage-reports": "3.2.1",
-    "semantic-release": "25.0.9",
+    "semantic-release": "26.0.1",
     "typescript": "7.0.2",
     "uqr": "0.1.3"
   }
