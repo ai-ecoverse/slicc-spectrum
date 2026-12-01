@@ -252,6 +252,8 @@ const signsIn = (account: Account) =>
 
 const dual = (account: Account) => account.auth === 'oauth' && account.secret === 'api-key';
 
+const modelSignIn = (account: Account) => account.group !== 'mcp' && account.auth === 'oauth';
+
 const signInMethod = (account: Account): ConnectOptions | undefined =>
   dual(account) ? { method: 'sign-in' } : undefined;
 
@@ -1790,6 +1792,10 @@ export class SliccSettings extends ThemedElement {
     );
   }
 
+  #keptSignIn(account: Account): boolean {
+    return account.store === 'vault' && modelSignIn(account) && !!this.model?.vault?.remove;
+  }
+
   #inVault(account: Account): boolean {
     const vault = this.model?.vault;
     if (account.store !== 'vault' || account.status !== 'connected' || !vault) return false;
@@ -1798,7 +1804,7 @@ export class SliccSettings extends ThemedElement {
   }
 
   #records(account: Account, vault: VaultPort): Array<[string, RecordKind]> {
-    if (account.auth === 'api-key' || dual(account))
+    if (account.auth === 'api-key' || modelSignIn(account))
       return [[recordName(account), recordKind(account)]];
     const server = serverOf(account);
     const names = (vault.list()?.secrets ?? [])
@@ -1815,7 +1821,9 @@ export class SliccSettings extends ThemedElement {
     const vault = model?.vault;
     const vaulted = account.store === 'vault' && !!vault?.remove;
     const key = this.#vaultKey(account);
-    const signIn = vaulted && account.auth !== 'api-key' && account.group === 'mcp';
+    const signIn =
+      (vaulted && account.auth !== 'api-key' && account.group === 'mcp') ||
+      this.#keptSignIn(account);
     const stored = key || signIn ? vault : undefined;
     const body = `Agents can’t use ${account.provider} until you connect it again.${key ? ' You can restore its key from Removed in Secrets for 30 days.' : ''}`;
     const title = `Disconnect ${account.provider}?`;
@@ -2022,8 +2030,9 @@ export class SliccSettings extends ThemedElement {
     const vaulted =
       account.keyOptional ||
       account.auth === 'api-key' ||
-      (account.store === 'vault' && dual(account));
-    const held = vaulted ? this.#vaultKey(account) : this.#keeps(account);
+      (account.store === 'vault' && modelSignIn(account));
+    const kept = () => this.#vaultKey(account) || this.#keptSignIn(account);
+    const held = vaulted ? kept() : this.#keeps(account);
     const body =
       removeBodies[held ? String(account.auth) : 'local'] ??
       'Its key is deleted from the vault. Models from it stop working.';
@@ -2033,8 +2042,7 @@ export class SliccSettings extends ThemedElement {
     clearValues(this.renderRoot);
     if (this.entering === account.id) this.entering = null;
     const vault = model.vault;
-    const keyed = this.#vaultKey(account);
-    if (keyed && !(await this.#forget(account, vault as VaultPort))) return;
+    if (kept() && !(await this.#forget(account, vault as VaultPort))) return;
     if (this.model !== model) return;
     await this.#closeTip(`remove-${account.id}`);
     this.#busy(account.id, true);
