@@ -54,6 +54,40 @@ async function clickLiveAct(page, id) {
   }, id);
 }
 
+async function clickLiveActWhenShown(page, id) {
+  await page.until(() => !!window.$('slicc-app', 'slicc-live')?.shadowRoot);
+  await page.evaluate((id) => {
+    const root = window.$('slicc-app', 'slicc-live').shadowRoot;
+    window.liveActed = [];
+    const act = () => {
+      const button = root.querySelector(`[data-id="${id}"] [data-action=live-act]`);
+      if (!button || button.disabled || button.hasAttribute('disabled')) return;
+      observer.disconnect();
+      button.click();
+      window.liveActed.push(id);
+    };
+    const observer = new MutationObserver(act);
+    observer.observe(root, { childList: true, subtree: true, attributes: true });
+    act();
+  }, id);
+}
+
+async function watchStills(page) {
+  await page.evaluate(() => {
+    const capture = window.model.capture;
+    const still = capture.still;
+    window.stills = [];
+    capture.still = () => {
+      const shot = still();
+      shot.then(
+        () => window.stills.push('taken'),
+        (error) => window.stills.push(error.name)
+      );
+      return shot;
+    };
+  });
+}
+
 test('without a capture port, screenshot with no browser tab shows an error chip', async (t) => {
   const page = await open(t, { browser: 'off', capture: 'off' });
   await openMenu(page);
@@ -184,14 +218,23 @@ test('record audio with Microphone switched off points to Settings', async (t) =
 
 test('cancelling Taking a photo attaches nothing', async (t) => {
   const page = await open(t, { capture: 'on', live: 'off', delay: '30' });
+  await watchStills(page);
+  await clickLiveActWhenShown(page, 'capture-still');
   await openMenu(page);
   await page.evaluate(() =>
     window.composer().shadowRoot.querySelector('sp-menu-item[value=screenshot]').click()
   );
-  await clickLiveAct(page, 'capture-still');
+  await page.until(() => window.stills.length === 1);
   await page.until(() => !window.liveChips().includes('capture-still'));
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(await page.evaluate(() => window.composer().attachments.length), 0);
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      acted: window.liveActed,
+      stills: window.stills,
+      attachments: window.composer().attachments.length,
+      chips: window.chips().length,
+    })),
+    { acted: ['capture-still'], stills: ['AbortError'], attachments: 0, chips: 0 }
+  );
   assert.deepEqual(page.errors, []);
 });
 
