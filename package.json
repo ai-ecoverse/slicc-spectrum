@@ -94,7 +94,7 @@
     "dockview-core": "8.10.0",
     "esbuild": "0.28.2",
     "happy-dom": "21.0.4",
-    "lefthook": "2.2.3",
+    "lefthook": "2.2.4",
     "lucide": "1.81.0",
     "mdast-util-from-markdown": "2.1.0",
     "mdast-util-gfm-autolink-literal": "2.1.2",
