@@ -1,4 +1,5 @@
 import { Emitter } from '../model/emitter.ts';
+import { keep } from './keep.ts';
 
 export const dipType = 'application/x-slicc-sprinkle';
 
@@ -29,13 +30,13 @@ export class Dips extends Emitter<{ change: readonly string[] }> {
   detach(id: string): void {
     if (this.#out.has(id)) return;
     this.#out.add(id);
-    this.#storage?.setItem(this.key, JSON.stringify(this.list()));
+    keep(this.#storage, this.key, JSON.stringify(this.list()));
     this.emit('change', this.list());
   }
 
   attach(id: string): void {
     if (!this.#out.delete(id)) return;
-    this.#storage?.setItem(this.key, JSON.stringify(this.list()));
+    keep(this.#storage, this.key, JSON.stringify(this.list()));
     this.emit('change', this.list());
   }
 }
