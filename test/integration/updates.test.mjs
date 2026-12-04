@@ -68,17 +68,25 @@ test('boot opens the panel and readiness closes it without closing a manual reop
   assert.deepEqual(
     await page.evaluate(() => {
       const root = window.$('slicc-app', 'slicc-dock', 'slicc-updates').shadowRoot;
+      const checked = root.querySelector('[data-section=components] .checked');
+      const at = checked.querySelector('time').dateTime;
+      const shown = new Date(at).toLocaleString('en-GB', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      });
       return [
         root.querySelector('.page > .hint').textContent.trim(),
         root.querySelector('[data-section=components] h2').textContent,
-        root.querySelector('[data-section=components] .checked').textContent,
+        at,
+        checked.textContent === `Checked ${shown}`,
         Boolean(root.querySelector('[data-id=agent] pre, details:not([data-releases])')),
       ];
     }),
     [
       'Preparing your agent. You can keep working; this panel closes when the agent is ready.',
       'Components',
-      'Checked 8 Oct 2026, 10:42',
+      '2026-10-08T08:42:00.000Z',
+      true,
       false,
     ]
   );
@@ -102,7 +110,7 @@ test('boot opens the panel and readiness closes it without closing a manual reop
       return [
         toggle.getAttribute('aria-expanded'),
         toggle.getAttribute('aria-controls') === log.id,
-        toggle.closest('.running') !== null,
+        toggle.parentElement.matches('.line[data-running]'),
         /downloaded 63/.test(log.textContent),
       ];
     }),
@@ -142,11 +150,21 @@ test('components say once when they were last checked, not on every row', async 
   const page = await open(t);
   await page.evaluate(() => {
     window.inUpdates = (selector) => window.$('slicc-app', 'slicc-dock', 'slicc-updates', selector);
+    window.checked = () => {
+      const checked = window.inUpdates('[data-section=components] .heading .checked');
+      const at = checked?.querySelector('time')?.dateTime;
+      if (!at) return checked?.textContent ?? null;
+      const shown = new Date(at).toLocaleString('en-GB', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      });
+      return checked.textContent === `Checked ${shown}` ? at : checked.textContent;
+    };
     window.app.show('updates');
   });
   await page.until(() => Boolean(window.inUpdates('[data-id=agent]')));
   const read = () => ({
-    checked: window.inUpdates('[data-section=components] .heading .checked')?.textContent ?? null,
+    checked: window.checked(),
     rows: [
       ...window
         .$('slicc-app', 'slicc-dock', 'slicc-updates')
@@ -158,7 +176,7 @@ test('components say once when they were last checked, not on every row', async 
     hint: window.inUpdates('.page > .hint')?.textContent ?? null,
   });
   assert.deepEqual(await page.evaluate(read), {
-    checked: 'Checked 8 Oct 2026, 10:42',
+    checked: '2026-10-08T08:42:00.000Z',
     rows: 0,
     lights: 0,
     hint: null,
@@ -173,7 +191,7 @@ test('components say once when they were last checked, not on every row', async 
       }));
     window.$('slicc-app', 'slicc-dock', 'slicc-updates').requestUpdate();
   });
-  await page.until(() => window.inUpdates('.checked')?.textContent === 'Checked 7 Oct 2026, 10:42');
+  await page.until(() => window.checked() === '2026-10-07T08:42:00.000Z');
   await page.evaluate(() => {
     const port = window.model.updates;
     const items = port.list();
@@ -869,6 +887,37 @@ test('a component update keeps its row still and holds its buttons until it ends
   assert.equal(run.next.length, 1, `next row offsets ${run.next}`);
   assert.equal(run.running, true);
   assert.deepEqual(run.buttons, ['update-now', 'update-now pending', 'restart-agent']);
+  assert.deepEqual(page.errors, []);
+});
+
+test('Install log keeps focus when the run under it ends', async (t) => {
+  const page = await open(t);
+  await page.evaluate(() => {
+    window.model.updates.setScenario('available');
+    window.agent = () => window.$('slicc-app', 'slicc-dock', 'slicc-updates', '[data-id=agent]');
+    window.app.show('updates');
+  });
+  await page.until(() => Boolean(window.agent()?.querySelector('[data-action=update-now]')));
+  await page.evaluate(() => window.agent().querySelector('[data-action=update-now]').click());
+  await page.until(() => {
+    const toggle = window.agent().querySelector('[data-running] [data-action=log]');
+    if (!toggle) return false;
+    toggle.focus();
+    window.toggle = toggle;
+    return true;
+  });
+  await page.until(() => window.agent().dataset.state === 'ready');
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const root = window.$('slicc-app', 'slicc-dock', 'slicc-updates').shadowRoot;
+      return {
+        running: Boolean(window.agent().querySelector('swc-progress-bar')),
+        connected: window.toggle.isConnected,
+        focused: root.activeElement === window.toggle,
+      };
+    }),
+    { running: false, connected: true, focused: true }
+  );
   assert.deepEqual(page.errors, []);
 });
 

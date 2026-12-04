@@ -637,24 +637,34 @@ export class SliccUpdates extends ModelElement {
         margin-block-start: var(--swc-spacing-100);
       }
       .line {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        color: var(--swc-neutral-subdued-content-color-default);
-        font-size: var(--swc-font-size-75);
-        line-height: var(--swc-line-height-200);
-      }
-      .line > * {
-        grid-area: 1 / 1;
-        min-width: 0;
-      }
-      .line[data-running] > .rest {
-        visibility: hidden;
-      }
-      .rest {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         column-gap: var(--swc-spacing-200);
+        color: var(--swc-neutral-subdued-content-color-default);
+        font-size: var(--swc-font-size-75);
+        line-height: var(--swc-line-height-200);
+      }
+      .line[data-running] {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        column-gap: 0;
+      }
+      .line[data-running] > * {
+        grid-row: 1;
+      }
+      .line[data-running] > .rest {
+        grid-column: 1 / -1;
+        visibility: hidden;
+      }
+      .line[data-running] > .log {
+        grid-column: 2;
+        align-self: start;
+        block-size: 1lh;
+        margin-inline-start: var(--swc-spacing-300);
+      }
+      .rest {
+        min-width: 0;
       }
       .meta {
         display: flex;
@@ -669,10 +679,11 @@ export class SliccUpdates extends ModelElement {
         margin-inline: var(--swc-spacing-100);
       }
       .running {
+        grid-column: 1;
         display: flex;
         align-items: center;
         align-self: start;
-        gap: var(--swc-spacing-300);
+        min-width: 0;
         block-size: 1lh;
       }
       .running > swc-progress-bar {
@@ -1154,8 +1165,9 @@ export class SliccUpdates extends ModelElement {
       ? html`<button type="button" class="log" data-action="log" aria-expanded=${open ? 'true' : 'false'} aria-controls=${`log:${key}`} @click=${() => this.#logs.toggle(key)}>${smallChevron}Install log</button>`
       : nothing;
     return html`<div class="line" ?data-running=${running}>
-      <div class="rest">${meta}${running ? nothing : toggle}</div>
-      ${running ? html`<div class="running">${bar}${toggle}</div>` : nothing}
+      <div class="rest">${meta}</div>
+      ${running ? html`<div class="running">${bar}</div>` : nothing}
+      ${toggle}
     </div>`;
   }
 
