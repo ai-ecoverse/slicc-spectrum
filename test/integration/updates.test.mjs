@@ -124,13 +124,17 @@ test('boot opens the panel and readiness closes it without closing a manual reop
   await page.until(
     () => !window.$('slicc-app', 'slicc-dock', 'slicc-updates', '[data-id=agent] pre')
   );
-  assert.equal(
-    await page.evaluate(() =>
-      window
-        .$('slicc-app', 'slicc-dock', 'slicc-updates', '[data-id=agent] [data-action=log]')
-        .getAttribute('aria-expanded')
-    ),
-    'false'
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const toggle = window.$(
+        'slicc-app',
+        'slicc-dock',
+        'slicc-updates',
+        '[data-id=agent] [data-action=log]'
+      );
+      return [toggle.getAttribute('aria-expanded'), toggle.hasAttribute('aria-controls')];
+    }),
+    ['false', false]
   );
   await page.evaluate(() => window.model.updates.setScenario('current'));
   await page.until(() => !window.app.dock.has('updates'));

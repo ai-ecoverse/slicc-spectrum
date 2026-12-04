@@ -1162,7 +1162,7 @@ export class SliccUpdates extends ModelElement {
     if (!running && !log && meta === nothing) return nothing;
     const open = this.#logs.has(key);
     const toggle = log
-      ? html`<button type="button" class="log" data-action="log" aria-expanded=${open ? 'true' : 'false'} aria-controls=${`log:${key}`} @click=${() => this.#logs.toggle(key)}>${smallChevron}Install log</button>`
+      ? html`<button type="button" class="log" data-action="log" aria-expanded=${open ? 'true' : 'false'} aria-controls=${open ? `log:${key}` : nothing} @click=${() => this.#logs.toggle(key)}>${smallChevron}Install log</button>`
       : nothing;
     return html`<div class="line" ?data-running=${running}>
       <div class="rest">${meta}</div>
