@@ -198,7 +198,7 @@ test('Install / Update shows every npm row state with its text and buttons', asy
     meta: '6.6.0 (certified) · 6.13.5 on npm, not certified',
     note: '12 packages change in /opt/agent.',
     beta: null,
-    light: 'Up to date',
+    light: null,
     error: null,
     buttons: ['install-beta'],
   });
@@ -255,7 +255,7 @@ test('Install / Update shows every npm row state with its text and buttons', asy
     meta: null,
     note: null,
     beta: null,
-    light: 'Up to date',
+    light: null,
     error: null,
     buttons: [],
   });
@@ -300,7 +300,7 @@ test('Install / Update shows every npm row state with its text and buttons', asy
       window.rowText().light,
       window.rowText().buttons,
     ]),
-    ['npm did not answer.', 'Up to date', []]
+    ['npm did not answer.', null, []]
   );
   await page.evaluate(() =>
     window.setNpm({
@@ -417,7 +417,7 @@ test('Install / Update shows every npm row state with its text and buttons', asy
     meta: '6.6.0 (certified) · 6.13.5 on npm, not offered: it needs kernel 1.14.0 or later',
     note: null,
     beta: null,
-    light: 'Up to date',
+    light: null,
     error: null,
     buttons: [],
   });
@@ -455,7 +455,7 @@ test('Install / Update shows every npm row state with its text and buttons', asy
       return [
         badge.localName,
         badge.getAttribute('variant'),
-        badge.closest('.title').querySelector('h2').textContent,
+        badge.closest('.title').querySelector('h3').textContent,
       ];
     }),
     ['swc-badge', 'notice', 'Agent (/opt/agent)']
