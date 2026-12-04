@@ -321,12 +321,14 @@ const panels = [
     name: 'an open install log in Install / Update',
     id: 'updates',
     params: { updates: 'restart' },
-    ready: 'article[data-id] details > summary',
+    ready: '[data-id=agent] [data-action=log]',
     act: () => {
-      window.part('updates', 'article[data-id] details > summary').click();
+      window.part('updates', '[data-id=agent] [data-action=log]').click();
       return true;
     },
-    held: () => window.part('updates', 'article[data-id] details')?.open === true,
+    held: () =>
+      window.part('updates', '[data-id=agent] [data-action=log]')?.getAttribute('aria-expanded') ===
+        'true' && Boolean(window.part('updates', '[data-id=agent] pre')),
   },
   {
     name: 'the open removed secrets in Settings',

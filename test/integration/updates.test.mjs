@@ -65,20 +65,76 @@ test('boot opens the panel and readiness closes it without closing a manual reop
     ),
     false
   );
-  await page.evaluate(() => {
-    window.$('slicc-app', 'slicc-dock', 'slicc-updates', '[data-id=agent] summary').click();
-  });
-  assert.equal(
-    await page.evaluate(
-      () => window.$('slicc-app', 'slicc-dock', 'slicc-updates', '[data-id=agent] details').open
-    ),
-    true
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const root = window.$('slicc-app', 'slicc-dock', 'slicc-updates').shadowRoot;
+      const checked = root.querySelector('[data-section=components] .checked');
+      const at = checked.querySelector('time').dateTime;
+      const shown = new Date(at).toLocaleString('en-GB', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      });
+      return [
+        root.querySelector('.page > .hint').textContent.trim(),
+        root.querySelector('[data-section=components] h2').textContent,
+        at,
+        checked.textContent === `Checked ${shown}`,
+        Boolean(root.querySelector('[data-id=agent] pre, details:not([data-releases])')),
+      ];
+    }),
+    [
+      'Preparing your agent. You can keep working; this panel closes when the agent is ready.',
+      'Components',
+      '2026-10-08T08:42:00.000Z',
+      true,
+      false,
+    ]
   );
-  assert.match(
-    await page.evaluate(
-      () => window.$('slicc-app', 'slicc-dock', 'slicc-updates', '[data-id=agent] pre').textContent
-    ),
-    /downloaded 63/
+  await page.evaluate(() => {
+    window
+      .$('slicc-app', 'slicc-dock', 'slicc-updates', '[data-id=agent] [data-action=log]')
+      .click();
+  });
+  await page.until(() =>
+    window.$('slicc-app', 'slicc-dock', 'slicc-updates', '[data-id=agent] pre')
+  );
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const toggle = window.$(
+        'slicc-app',
+        'slicc-dock',
+        'slicc-updates',
+        '[data-id=agent] [data-action=log]'
+      );
+      const log = window.$('slicc-app', 'slicc-dock', 'slicc-updates', '[data-id=agent] pre');
+      return [
+        toggle.getAttribute('aria-expanded'),
+        toggle.getAttribute('aria-controls') === log.id,
+        toggle.parentElement.matches('.line[data-running]'),
+        /downloaded 63/.test(log.textContent),
+      ];
+    }),
+    ['true', true, true, true]
+  );
+  await page.evaluate(() => {
+    window
+      .$('slicc-app', 'slicc-dock', 'slicc-updates', '[data-id=agent] [data-action=log]')
+      .click();
+  });
+  await page.until(
+    () => !window.$('slicc-app', 'slicc-dock', 'slicc-updates', '[data-id=agent] pre')
+  );
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const toggle = window.$(
+        'slicc-app',
+        'slicc-dock',
+        'slicc-updates',
+        '[data-id=agent] [data-action=log]'
+      );
+      return [toggle.getAttribute('aria-expanded'), toggle.hasAttribute('aria-controls')];
+    }),
+    ['false', false]
   );
   await page.evaluate(() => window.model.updates.setScenario('current'));
   await page.until(() => !window.app.dock.has('updates'));
@@ -91,6 +147,73 @@ test('boot opens the panel and readiness closes it without closing a manual reop
   });
   await page.evaluate(() => window.model.updates.setScenario('current'));
   assert.equal(await page.evaluate(shown), true);
+  assert.deepEqual(page.errors, []);
+});
+
+test('components say once when they were last checked, not on every row', async (t) => {
+  const page = await open(t);
+  await page.evaluate(() => {
+    window.inUpdates = (selector) => window.$('slicc-app', 'slicc-dock', 'slicc-updates', selector);
+    window.checked = () => {
+      const checked = window.inUpdates('[data-section=components] .heading .checked');
+      const at = checked?.querySelector('time')?.dateTime;
+      if (!at) return checked?.textContent ?? null;
+      const shown = new Date(at).toLocaleString('en-GB', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      });
+      return checked.textContent === `Checked ${shown}` ? at : checked.textContent;
+    };
+    window.app.show('updates');
+  });
+  await page.until(() => Boolean(window.inUpdates('[data-id=agent]')));
+  const read = () => ({
+    checked: window.checked(),
+    rows: [
+      ...window
+        .$('slicc-app', 'slicc-dock', 'slicc-updates')
+        .shadowRoot.querySelectorAll('article'),
+    ].filter((row) => /checked/i.test(row.textContent)).length,
+    lights: window
+      .$('slicc-app', 'slicc-dock', 'slicc-updates')
+      .shadowRoot.querySelectorAll('article swc-status-light').length,
+    hint: window.inUpdates('.page > .hint')?.textContent ?? null,
+  });
+  assert.deepEqual(await page.evaluate(read), {
+    checked: '2026-10-08T08:42:00.000Z',
+    rows: 0,
+    lights: 0,
+    hint: null,
+  });
+  await page.evaluate(() => {
+    const port = window.model.updates;
+    const items = port.list();
+    port.list = () =>
+      items.map((item, index) => ({
+        ...item,
+        checkedAt: index === 1 ? item.checkedAt - 86400000 : index === 2 ? null : item.checkedAt,
+      }));
+    window.$('slicc-app', 'slicc-dock', 'slicc-updates').requestUpdate();
+  });
+  await page.until(() => window.checked() === '2026-10-07T08:42:00.000Z');
+  await page.evaluate(() => {
+    const port = window.model.updates;
+    const items = port.list();
+    port.list = () => items.map((item) => ({ ...item, checkedAt: null }));
+    window.$('slicc-app', 'slicc-dock', 'slicc-updates').requestUpdate();
+  });
+  await page.until(() => window.inUpdates('.checked')?.textContent === 'Not checked yet');
+  await page.evaluate(() => {
+    const port = window.model.updates;
+    const items = port.list();
+    port.list = () => items.map((item) => ({ ...item, state: 'starting' }));
+    window.$('slicc-app', 'slicc-dock', 'slicc-updates').requestUpdate();
+  });
+  await page.until(
+    () =>
+      window.inUpdates('[data-id=bios] swc-status-light')?.textContent.trim() === 'Starting' &&
+      !window.inUpdates('.checked')
+  );
   assert.deepEqual(page.errors, []);
 });
 
@@ -689,6 +812,118 @@ for (const [name, browser] of [
     assert.deepEqual(page.errors, []);
   });
 }
+
+const sampleRows = () => {
+  window.frames = [];
+  window.sampling = true;
+  const tick = () => {
+    const row = window.sampled();
+    const box = row.getBoundingClientRect();
+    const next = row.nextElementSibling.getBoundingClientRect();
+    window.frames.push({
+      height: Math.round(box.height * 10) / 10,
+      next: Math.round((next.top - box.top) * 10) / 10,
+      running: Boolean(row.querySelector('swc-progress-bar')),
+      buttons: [...row.querySelectorAll('swc-button')].map((button) =>
+        [
+          button.dataset.action,
+          button.hasAttribute('pending') ? 'pending' : '',
+          button.hasAttribute('disabled') ? 'disabled' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
+      ),
+    });
+    if (window.sampling) requestAnimationFrame(tick);
+  };
+  tick();
+};
+
+const sampledRun = () => {
+  window.sampling = false;
+  const frames = window.frames;
+  return {
+    heights: [...new Set(frames.map((frame) => frame.height))],
+    next: [...new Set(frames.map((frame) => frame.next))],
+    running: frames.some((frame) => frame.running),
+    buttons: [...new Set(frames.map((frame) => frame.buttons.join(',')))],
+  };
+};
+
+for (const [name, browser] of [
+  ['wide', chrome],
+  ['narrow', narrow],
+]) {
+  test(`a package install keeps its row and the rows below still, ${name}`, async (t) => {
+    const page = await packagesPage(t, 'mixed', browser);
+    await page.evaluate(() => {
+      window.sampled = () => window.pkg('git');
+    });
+    await page.evaluate(sampleRows);
+    await page.evaluate(() => window.pkg('git', '[data-action=install]').click());
+    await page.until(() => window.pkg('git')?.dataset.state === 'installed');
+    await page.until(() => !window.pkg('git', 'swc-button[pending]'));
+    await page.until(() => window.frames.length > 3 && !window.frames.at(-1).running);
+    const run = await page.evaluate(sampledRun);
+    assert.equal(run.heights.length, 1, `heights ${run.heights}`);
+    assert.equal(run.next.length, 1, `next row offsets ${run.next}`);
+    assert.equal(run.running, true);
+    assert.deepEqual(run.buttons, ['install', 'install pending', 'remove']);
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test('a component update keeps its row still and holds its buttons until it ends', async (t) => {
+  const page = await open(t);
+  await page.evaluate(() => {
+    window.model.updates.setScenario('available');
+    window.sampled = () => window.$('slicc-app', 'slicc-dock', 'slicc-updates', '[data-id=agent]');
+    window.app.show('updates');
+  });
+  await page.until(() => Boolean(window.sampled()?.querySelector('[data-action=update-now]')));
+  await page.evaluate(sampleRows);
+  await page.evaluate(() => window.sampled().querySelector('[data-action=update-now]').click());
+  await page.until(() => window.sampled().dataset.state === 'ready');
+  await page.until(() => !window.sampled().querySelector('swc-button[pending]'));
+  await page.until(() => window.frames.length > 3 && !window.frames.at(-1).running);
+  const run = await page.evaluate(sampledRun);
+  assert.equal(run.heights.length, 1, `heights ${run.heights}`);
+  assert.equal(run.next.length, 1, `next row offsets ${run.next}`);
+  assert.equal(run.running, true);
+  assert.deepEqual(run.buttons, ['update-now', 'update-now pending', 'restart-agent']);
+  assert.deepEqual(page.errors, []);
+});
+
+test('Install log keeps focus when the run under it ends', async (t) => {
+  const page = await open(t);
+  await page.evaluate(() => {
+    window.model.updates.setScenario('available');
+    window.agent = () => window.$('slicc-app', 'slicc-dock', 'slicc-updates', '[data-id=agent]');
+    window.app.show('updates');
+  });
+  await page.until(() => Boolean(window.agent()?.querySelector('[data-action=update-now]')));
+  await page.evaluate(() => window.agent().querySelector('[data-action=update-now]').click());
+  await page.until(() => {
+    const toggle = window.agent().querySelector('[data-running] [data-action=log]');
+    if (!toggle) return false;
+    toggle.focus();
+    window.toggle = toggle;
+    return true;
+  });
+  await page.until(() => window.agent().dataset.state === 'ready');
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const root = window.$('slicc-app', 'slicc-dock', 'slicc-updates').shadowRoot;
+      return {
+        running: Boolean(window.agent().querySelector('swc-progress-bar')),
+        connected: window.toggle.isConnected,
+        focused: root.activeElement === window.toggle,
+      };
+    }),
+    { running: false, connected: true, focused: true }
+  );
+  assert.deepEqual(page.errors, []);
+});
 
 test('your packages say where they live, and that updates keep them until you remove or unpin them', async (t) => {
   const page = await chrome.page(t);
@@ -1453,15 +1688,11 @@ test('packages npm hasn’t answered for read Checking npm… without Install, a
   });
   assert.deepEqual(
     await page.evaluate(() => [
-      window.updates('[data-section=packages] > .hint').textContent.trim(),
+      Boolean(window.updates('[data-section=packages] > .hint')),
       Boolean(window.updates('[data-action=retry-registry]')),
       Boolean(window.updates('[data-section=packages] [data-error]')),
     ]),
-    [
-      'Tools for the agent and the terminal. Install the ones you need; you can remove them later.',
-      false,
-      false,
-    ]
+    [false, false, false]
   );
   assert.deepEqual(page.errors, []);
 });
@@ -1689,20 +1920,15 @@ for (const [name, browser] of [
   });
 }
 
-test('rows from a bios without npm data keep the bare download size and today’s hint', async (t) => {
+test('rows from a bios without npm data keep the bare download size and no caption', async (t) => {
   const page = await packagesPage(t, 'mixed');
   assert.deepEqual(
     await page.evaluate(() => [
       window.pkg('git', '[data-size]').textContent,
-      window.updates('[data-section=packages] > .hint').textContent.trim(),
+      window.updates('[data-section=packages] > .hint'),
       window.updates('[data-action=retry-registry]'),
       window.row('git').registry,
     ]),
-    [
-      '4.1 MB',
-      'Tools for the agent and the terminal. Install the ones you need; you can remove them later.',
-      null,
-      null,
-    ]
+    ['4.1 MB', null, null, null]
   );
 });
