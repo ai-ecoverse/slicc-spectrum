@@ -676,6 +676,7 @@ export function parts(
 function dipper(message: AssistantMessage, handlers: Handlers): Handlers['dip'] {
   const { model, agentId } = handlers;
   if (!model?.sprinkles.dip || !agentId) return undefined;
+  if (message.status !== 'streaming' && message.status !== 'done') return undefined;
   const preview = message.status === 'streaming';
   return (source, index) =>
     html`<slicc-dip data-dip=${index} .model=${model} agent=${agentId} message=${message.id} index=${index} .source=${source} ?preview=${preview} ?readonly=${handlers.readOnly}></slicc-dip>`;

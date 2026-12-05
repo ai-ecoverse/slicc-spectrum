@@ -46,6 +46,7 @@ export interface MarkdownOptions {
 
 interface Parsed {
   text: string;
+  whole: boolean;
   blocks: RootContent[];
   starts: number[];
   keep: number;
@@ -67,7 +68,14 @@ const options: Options = {
   ],
 };
 
-const empty: Parsed = { text: '', blocks: [], starts: [], keep: 0, definitions: new Map() };
+const empty: Parsed = {
+  text: '',
+  whole: true,
+  blocks: [],
+  starts: [],
+  keep: 0,
+  definitions: new Map(),
+};
 const cache = new Map<string, Parsed>();
 const streams: Parsed[] = [];
 const rendered = new Map<string, WeakMap<RootContent, Output>>();
@@ -106,12 +114,13 @@ function blankBefore(text: string, start: number): boolean {
   return !text.slice(text.lastIndexOf('\n', start - 2) + 1, start - 1).trim();
 }
 
-function parse(text: string): Parsed {
+function parse(text: string, whole = false): Parsed {
   const hit = cache.get(text);
-  if (hit) return hit;
+  if (hit && (hit.whole || !whole)) return hit;
   const base =
-    (text.includes(']:') ? undefined : streams.find((entry) => text.startsWith(entry.text))) ??
-    empty;
+    (whole || text.includes(']:')
+      ? undefined
+      : streams.find((entry) => text.startsWith(entry.text))) ?? empty;
   const tail = base.starts[base.keep] ?? 0;
   const tree = fromMarkdown(text.slice(tail), options);
   seal(tree.children, text.slice(tail));
@@ -126,6 +135,7 @@ function parse(text: string): Parsed {
   while (keep > 0 && !blankBefore(text, starts[keep]!)) keep--;
   const parsed: Parsed = {
     text,
+    whole: tail === 0,
     blocks,
     starts,
     keep,
@@ -249,9 +259,9 @@ function flow(node: RootContent, context: Context): Output {
     case 'heading':
       return html`<p class="heading" role="heading" aria-level=${Math.min(context.level === null ? node.depth + 2 : context.level + 1, 6)}>${inline(node, context)}</p>`;
     case 'code': {
-      const sealed = !context.streaming || closed.has(node);
       const index = context.dips.get(node);
-      if (sealed && index !== undefined) return context.dip!(node.value, index);
+      if (index !== undefined && closed.has(node)) return context.dip!(node.value, index);
+      const sealed = !context.streaming || closed.has(node);
       return html`<pre class="code" data-lang=${node.lang || nothing}><code>${node.lang && sealed ? highlight(node.value, node.lang!) : node.value}</code></pre>`;
     }
     case 'list':
@@ -294,12 +304,12 @@ function shtml(node: Nodes, found: Map<Nodes, number>): boolean {
 
 export function dipCount(text: string): number {
   const found = new Map<Nodes, number>();
-  for (const node of parse(text).blocks) shtml(node, found);
+  for (const node of parse(text, true).blocks) shtml(node, found);
   return found.size;
 }
 
 export function markdown(text: string, options: MarkdownOptions = {}): TemplateResult {
-  const { blocks, definitions } = parse(text);
+  const { blocks, definitions } = parse(text, !!options.dip && options.streaming !== true);
   const dips = new Map<Nodes, number>();
   const context: Context = {
     definitions,

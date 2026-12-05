@@ -619,11 +619,13 @@ On a guest's page (the model's `seat` set), every sprinkle, inline or panel, is 
 
 A dip the agent wrote: a ` ```shtml ` (or `~~~shtml`) fenced block in an assistant message renders in its place as a card, when the `sprinkles` port has `dip` and the message's cone is known; otherwise it stays a code block.
 The block is an HTML fragment, wrapped in a page whose `<body>` has `sprinkle-inline`, or a whole page (starting with `<!DOCTYPE` or `<html>`); its `<title>` names the frame, "Dip" without one.
-It runs in the same sandboxed frame as a sprinkle (`allow-scripts allow-forms`, an opaque origin, so it reaches neither the page, the vault nor other sprinkles), with the sprinkle theme, the app's fonts and Lucide icons, plus dip styles for bare buttons, inputs, selects, canvases and marks, and it grows to fit, one card per block (`data-dip` is its index).
+It runs in the same sandboxed frame as a sprinkle (`allow-scripts allow-forms`, an opaque origin, so it reaches neither the page, the vault nor other sprinkles), with the sprinkle theme, the app's fonts and Lucide icons, plus dip styles for bare buttons, inputs, selects, canvases and marks, and it grows to fit up to 1,600 px, scrolling inside past that, one card per block (`data-dip` is its index).
+A dip gets the fonts once per frame and up to 64 icon names per request, 256 requests per frame; the last heights it reported are kept for 128 cards, so a card that renders again starts at its size.
 `slicc.lick({ action, data })`, and a click on any `[data-action]` element (with `data-action-data` parsed as JSON when it is), goes to `dip({ agentId, messageId, index }, { action, data })`: the cone that wrote the message gets it as a lick, and the frame's `target` is ignored.
-`index` counts the message's ` ```shtml ` blocks from 0 across its text parts, in document order (blocks in lists and quotes too; one inside a longer fence isn't a block).
+`index` counts the message's ` ```shtml ` blocks from 0 across its text parts, in document order (blocks in lists and quotes too; one inside a longer fence isn't a block): each text part is parsed whole, with `fromMarkdown(text, options)` and the GFM autolink literal, strikethrough (`singleTilde: false`), table and task list extensions in that order, and every `code` node whose `lang` is `shtml` counts, closed or not.
 With `dipCall`, `slicc.getState()` and `setState()` keep state per block, so a reloaded transcript re-renders the card with it; a dip never reads files (`readFile` and `exists` reject with "A dip can't read files.") and its `cgi-bin/` answers `404`.
-While the reply streams, a block shows as code until its closing fence arrives, then as an inert preview without state; it comes alive once the reply is done.
+Only a block with a real closing fence becomes a card; one cut off stays code.
+While the reply streams, a block shows as code until its closing fence arrives, then as an inert preview without state; it comes alive once the reply is `done`, and a `stopped` or `error` reply keeps every block as code.
 A dip is inert and sends nothing in a read-only transcript, a watch-only follower and a guest seat (which also say "View only on this device"), and its `setState` rejects with `read-only`.
 
 #### `<slicc-network>`

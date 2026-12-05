@@ -421,3 +421,92 @@ test('a guest seat sees a dip view only, and its clicks and saves go nowhere', a
   assert.deepEqual(await page.evaluate(() => window.model.refused), []);
   assert.deepEqual(page.errors, []);
 });
+
+test('a stopped or failed reply keeps its shtml as code, and so does a fence that never closed', async (t) => {
+  const page = await open(t);
+  const card = `<button id="go" onclick="slicc.lick('go')">Go</button>`;
+  await page.evaluate((text) => window.post('dip-s', [text], 'stopped'), `Here:\n\n${fence(card)}`);
+  await page.evaluate((text) => window.post('dip-e', [text], 'error'), `Here:\n\n${fence(card)}`);
+  await page.evaluate(
+    (text) => window.post('dip-u', [text], 'done'),
+    `Here:\n\n${fence(card)}\n\nAnd:\n\n\`\`\`shtml\n${card}`
+  );
+  assert.deepEqual(
+    await page.evaluate(() =>
+      ['dip-s', 'dip-e', 'dip-u'].map((id) => ({
+        id,
+        first: !!window.dip(id, 0),
+        second: !!window.dip(id, 1),
+        code: window.chatPart(`[data-id="${id}"] pre.code[data-lang="shtml"]`)?.textContent ?? null,
+      }))
+    ),
+    [
+      {
+        id: 'dip-s',
+        first: false,
+        second: false,
+        code: `<button id="go" onclick="slicc.lick('go')">Go</button>`,
+      },
+      {
+        id: 'dip-e',
+        first: false,
+        second: false,
+        code: `<button id="go" onclick="slicc.lick('go')">Go</button>`,
+      },
+      {
+        id: 'dip-u',
+        first: true,
+        second: false,
+        code: `<button id="go" onclick="slicc.lick('go')">Go</button>`,
+      },
+    ]
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('a dip cannot grow past its cap, gets fonts once and a bounded set of icons, and a tall one scrolls inside', async (t) => {
+  const page = await open(t);
+  const tall = `<div style="height:3000px">Tall</div>\n${probe}`;
+  await page.evaluate((text) => window.post('dip-t', [text]), `Tall:\n\n${fence(tall)}`);
+  await loaded(page, 'dip-t');
+  await page.until(() => window.frame('dip-t').getBoundingClientRect().height === 1600);
+  const inside = await page.evaluate(() =>
+    window.probe(
+      'dip-t',
+      0,
+      `const seen = { fonts: 0, themes: 0, icons: null };
+      addEventListener('message', (event) => {
+        if (event.source !== parent) return;
+        if (event.data?.type === 'slicc-fonts') seen.fonts++;
+        if (event.data?.type === 'slicc-theme') seen.themes++;
+        if (event.data?.type === 'slicc-icons') seen.icons = Object.keys(event.data.icons);
+      });
+      parent.postMessage({ type: 'slicc-ready' }, '*');
+      parent.postMessage({ type: 'slicc-icons', names: [...Array.from({ length: 64 }, (_, at) => 'none-' + at), 'hand'] }, '*');
+      parent.postMessage({ type: 'slicc-size', height: 1e9 }, '*');
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const root = document.scrollingElement;
+      return {
+        fonts: seen.fonts,
+        themed: seen.themes > 0,
+        icons: seen.icons,
+        overflow: getComputedStyle(document.documentElement).overflowY,
+        scrolls: root.scrollHeight > root.clientHeight,
+        height: innerHeight,
+      };`
+    )
+  );
+  assert.deepEqual(inside, {
+    fonts: 0,
+    themed: true,
+    icons: [],
+    overflow: 'auto',
+    scrolls: true,
+    height: 1600,
+  });
+  assert.equal(
+    await page.evaluate(() => window.frame('dip-t').getBoundingClientRect().height),
+    1600
+  );
+  assert.deepEqual(page.errors, []);
+});

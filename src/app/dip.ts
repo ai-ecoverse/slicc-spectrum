@@ -8,8 +8,32 @@ import { cgiRefusal, type FrameMessage, frameChrome, frameDocument } from './spr
 
 export const dipNoFiles = "A dip can't read files.";
 export const dipNoCgi = 'A dip has no cgi-bin/.';
+export const dipMaxHeight = 1600;
+export const dipIconNames = 64;
+export const dipIconRequests = 256;
+export const dipHeights = 128;
 
 const heights = new Map<string, number>();
+
+export function dipKey(source: string): string {
+  let hash = 0x811c9dc5;
+  for (let at = 0; at < source.length; at++) {
+    hash = Math.imul(hash ^ source.charCodeAt(at), 0x01000193);
+  }
+  return `${source.length}:${(hash >>> 0).toString(36)}`;
+}
+
+function remember(source: string, height: number): void {
+  const key = dipKey(source);
+  heights.delete(key);
+  heights.set(key, height);
+  if (heights.size > dipHeights) heights.delete(heights.keys().next().value!);
+}
+
+export function dipHeight(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.min(Math.max(Math.ceil(value), 0), dipMaxHeight);
+}
 
 export function dipTitle(source: string): string {
   return source.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1].trim() || 'Dip';
@@ -115,9 +139,11 @@ export class SliccDip extends ThemedElement {
     if (data.type === 'slicc-lick') {
       if (!this.#readOnly())
         port.dip?.(this.#ref, { action: String(data.action), data: data.data });
-    } else if (data.type === 'slicc-size' && typeof data.height === 'number') {
-      this.height = data.height;
-      heights.set(this.source, data.height);
+    } else if (data.type === 'slicc-size') {
+      const height = dipHeight(data.height);
+      if (height === undefined) return;
+      this.height = height;
+      remember(this.source, height);
     } else if (data.type === 'slicc-call') {
       await this.#call(source, data, port);
     } else if (data.type === 'slicc-cgi') {
@@ -125,8 +151,24 @@ export class SliccDip extends ThemedElement {
         { type: 'slicc-cgi-head', id: data.id, head: cgiRefusal(404, dipNoCgi) },
         '*'
       );
-    } else await frameChrome(source, data, this.color);
+    } else await this.#chrome(source, data);
   };
+
+  #served = { fonts: false, icons: 0 };
+
+  async #chrome(source: Window, data: FrameMessage): Promise<void> {
+    if (data.type === 'slicc-icons') {
+      if (!Array.isArray(data.names) || this.#served.icons >= dipIconRequests) return;
+      this.#served.icons++;
+      const names = [...new Set(data.names)].slice(0, dipIconNames);
+      await frameChrome(source, { type: 'slicc-icons', names }, this.color);
+    } else if (data.type === 'slicc-ready' && this.#served.fonts) {
+      source.postMessage({ type: 'slicc-theme', color: this.color }, '*');
+    } else if (data.type === 'slicc-ready') {
+      this.#served.fonts = true;
+      await frameChrome(source, data, this.color);
+    }
+  }
 
   async #call(source: Window, data: FrameMessage, port: SprinklePort): Promise<void> {
     const reply = (message: Record<string, unknown>) =>
@@ -189,6 +231,7 @@ export class SliccDip extends ThemedElement {
     if (this.#frame.key !== key) {
       const doc = frameDocument(dipDocument(this.source), this.color, 'dip', state, style);
       this.#frame = { key, doc };
+      this.#served = { fonts: false, icons: 0 };
     }
     return this.#frame.doc;
   }
@@ -201,7 +244,7 @@ export class SliccDip extends ThemedElement {
 
   render(): TemplateResult {
     const stateful = this.#stateful();
-    const height = this.height || heights.get(this.source) || 120;
+    const height = this.height || heights.get(dipKey(this.source)) || 120;
     if (stateful && !this.#held.ready)
       return html`<div class="frame" style=${`height:${height}px`}></div>`;
     const watch = this.#watch();
