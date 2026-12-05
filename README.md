@@ -433,6 +433,7 @@ Edits by agents show up here for review.", and only "No pending changes." while 
 Changes with a `repo` show their folder relative to it, and no author when `agentId` is `null`; they group under a header per repository (its path and count), even when there is only one, in the order the port returns them.
 In a diff panel narrower than 480 px, Accept and Revert (`data-action="accept"`, `data-action="revert"`) show only their icons.
 Revert and Revert all ask with a destructive confirm that says the uncommitted (or, without a repo, pending) changes can't be undone; a failed revert shows its message under the bar.
+Accept, Revert, Accept all and Revert all, here and in `<slicc-diff-panel>`, pass each row's `handle` as it was shown, read when the row rendered and not looked up by path on the click, as the second argument of `accept` and `revert` (`undefined` for a row without one).
 When the port's `unavailable()` returns a string, the panel shows it instead of the list, with each `backtick` span as inline code in the text's color and, below, each command once with a **Copy** button (`data-command`, `data-action="copy-command"`).
 
 #### `<slicc-diff-panel>`
@@ -817,7 +818,7 @@ The optional `hasOlder(agentId)` says whether `older(agentId, before)` can load 
 #### `files`
 
 Later backed by: slicc-kernel's OPFS.
-`list`, `read`, `write`, `remove`, and pending changes with their before and after text (`accept`, `revert`).
+`list`, `read`, `write`, `remove`, and pending changes with their before and after text (`accept(path, handle?)`, `revert(path, handle?)`, with the `handle` as on `changes`).
 The optional `readBytes(path)` returns a `Blob` or `Uint8Array` for binary-safe attaches (the composer uses it for **Attach a file from SLICC** when present, then routes through `addFiles` so images, text and other files keep their real MIME kinds and the 100 MB limit); without it, that menu still falls back to `read` as text.
 The optional `mountFolder()` asks for a local folder and resolves with its mount point (for example `/mnt/photos`), or `null` when the user cancels; the panel calls it synchronously in the click, so the port can call `showDirectoryPicker()`.
 The optional `mounts()` lists the mount points, and the optional `mountInfo()` returns `MountInfo`s (`target`, optional `source` such as a linked device's `ref-node/proj`, and `type`) for them, used instead of `mounts()` when present; `eject(path)` unmounts one (the folder stays on disk).
@@ -852,9 +853,10 @@ The optional `addServer(name, entry)` and `removeServer(id)` exist only on the o
 #### `changes` (optional)
 
 Later backed by: `@ai-ecoverse/slicc-agent`.
-Pending changes from git instead of the file system: `changes()`, `accept(path)` (stage), `revert(path)` (discard), and a `changes` event, as on `files`.
+Pending changes from git instead of the file system: `changes()`, `accept(path, handle?)` (stage), `revert(path, handle?)` (discard), and a `changes` event, as on `files`.
 When present, the UI reads changes only from this port, including the rail's count.
 A `Change` may carry `repo`, its repository root; put the active agent's repository first.
+A `Change` may also carry `handle`, an opaque string for the exact revision the row shows (slicc-agent 8.4.5 and later); the UI passes it back as the second argument of `accept` and `revert` and never shows, logs or parses it. Without one, the second argument is `undefined`, so a port that takes only the path keeps working. The UI still keys its rows and its state on `path`.
 The optional `unavailable()` returns why there can be no changes (no git, no repository), which the panel shows with commands in backticks made copyable, or `null`; emit `changes` when it flips.
 The optional `commands()` adds more copyable commands under that text, in order, without repeating its own.
 
@@ -1161,6 +1163,8 @@ New join URL changes the URL, and `model.network.setLinks()` switches scenarios.
 `mint` adds a seat after a short wait and resolves with an invented `https://www.example.com/guest/…` URL, `revoke` drops the seat, and `model.guests.setScenario()` switches scenarios.
 `guestsFixtures`, `guestsPolicy`, `guestsUnavailable`, `guestsRefused` and `DummyGuests` are exported from `/dummy`.
 `createDummyModel({ changes: 'files' | 'git' | 'nogit' })` (or `?changes=` on `/ui/`, default `files`) adds a git `changes` port: `git` lists the pending changes under `/workspace/harbor` and `/workspace/skills` with their `repo` and no author, and `nogit` reports git as unavailable.
+The dummy's pending changes carry invented `handle`s, all but `radar.png`, which has none; every write gives its change a new one.
+`model.files.received` lists each `accept` and `revert` the dummy got, also through its `changes` port, as `{ action, path, handle }`.
 `DummyChanges` is exported from `/dummy`.
 `createDummyModel({ notices: 'storage' | 'mixed' | 'fail' | 'off' })` (or `?notices=` on `/ui/`, off by default) adds an invented storage warning with Try again, which clears it after a short wait (`mixed` adds an informative notice without actions, and `fail` adds an informative backup notice with Download and makes both actions fail).
 `noticeFixtures` and `DummyNotices` are exported from `/dummy`.

@@ -46,11 +46,14 @@ function lost(changes: readonly Change[]): string {
 const confirmRevert = (change: Change): Promise<boolean> =>
   confirm({ title: `Revert ${basename(change.path)}?`, body: lost([change]), action: 'Revert' });
 
-export async function revertPaths(port: ChangesPort, paths: readonly string[]): Promise<string> {
+export async function revertChanges(
+  port: ChangesPort,
+  changes: readonly Change[]
+): Promise<string> {
   const errors: string[] = [];
-  for (const path of paths) {
+  for (const { path, handle } of changes) {
     try {
-      await port.revert(path);
+      await port.revert(path, handle);
     } catch (error) {
       errors.push(failure(error));
     }
@@ -249,24 +252,23 @@ export class SliccChanges extends ModelElement {
     return changesOf(this.model as SliccModel);
   }
 
-  #accept(event: Event, path: string): void {
+  #accept(event: Event, change: Change): void {
     event.stopPropagation();
-    this.#port().accept(path);
+    this.#port().accept(change.path, change.handle);
   }
 
   async #revert(event: Event, change: Change): Promise<void> {
     event.stopPropagation();
     this.error = '';
     if ((await confirmRevert(change)) && !watchOnly(this.model))
-      this.error = await revertPaths(this.#port(), [change.path]);
+      this.error = await revertChanges(this.#port(), [change]);
   }
 
-  async #all(action: 'accept' | 'revert'): Promise<void> {
+  async #all(action: 'accept' | 'revert', changes: readonly Change[]): Promise<void> {
     const port = this.#port();
-    const changes = port.changes();
     this.error = '';
     if (action === 'accept') {
-      for (const change of changes) port.accept(change.path);
+      for (const change of changes) port.accept(change.path, change.handle);
       return;
     }
     const count = changes.length;
@@ -275,10 +277,7 @@ export class SliccChanges extends ModelElement {
       (await confirm({ title, body: lost(changes), action: 'Revert all' })) &&
       !watchOnly(this.model)
     )
-      this.error = await revertPaths(
-        port,
-        changes.map((change) => change.path)
-      );
+      this.error = await revertChanges(port, changes);
   }
 
   #keydown(event: KeyboardEvent): void {
@@ -321,7 +320,7 @@ export class SliccChanges extends ModelElement {
           quiet
           accessible-label=${`Accept ${basename(change.path)}`}
           title="Accept"
-          @click=${(event: Event) => this.#accept(event, change.path)}
+          @click=${(event: Event) => this.#accept(event, change)}
         >
           <swc-icon-checkmark slot="icon"></swc-icon-checkmark>
         </swc-action-button>
@@ -400,8 +399,8 @@ export class SliccChanges extends ModelElement {
             ? nothing
             : watchOnly(this.model)
               ? watchNote
-              : html`<swc-action-button size="s" quiet data-action="accept-all" @click=${() => this.#all('accept')}>Accept all</swc-action-button>
-              <swc-action-button size="s" quiet data-action="revert-all" @click=${() => this.#all('revert')}>Revert all</swc-action-button>`
+              : html`<swc-action-button size="s" quiet data-action="accept-all" @click=${() => this.#all('accept', changes)}>Accept all</swc-action-button>
+              <swc-action-button size="s" quiet data-action="revert-all" @click=${() => this.#all('revert', changes)}>Revert all</swc-action-button>`
         }
       </div>
       ${errorLine(this.error)}
@@ -474,7 +473,7 @@ export class SliccDiffPanel extends ThemedElement {
   async #revert(port: ChangesPort, change: Change): Promise<void> {
     this.error = '';
     if ((await confirmRevert(change)) && !watchOnly(this.model))
-      this.error = await revertPaths(port, [this.path]);
+      this.error = await revertChanges(port, [change]);
   }
 
   #body(change: Change, style: 'unified' | 'split'): TemplateResult {
@@ -538,7 +537,7 @@ export class SliccDiffPanel extends ThemedElement {
         ${
           watchOnly(model)
             ? watchNote
-            : html`<swc-action-button size="s" quiet data-action="accept" accessible-label="Accept" title="Accept" @click=${() => port?.accept(this.path)}>
+            : html`<swc-action-button size="s" quiet data-action="accept" accessible-label="Accept" title="Accept" @click=${() => port?.accept(this.path, change.handle)}>
           <swc-icon-checkmark slot="icon"></swc-icon-checkmark><span class="label">Accept</span>
         </swc-action-button>
         <swc-action-button size="s" quiet data-action="revert" accessible-label="Revert" title="Revert" @click=${() => this.#revert(port as ChangesPort, change)}>
