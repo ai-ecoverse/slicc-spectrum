@@ -12,6 +12,7 @@ export const dipMaxHeight = 1600;
 export const dipIconNames = 64;
 export const dipIconRequests = 256;
 export const dipHeights = 128;
+export const dipLickGap = 500;
 
 const heights = new Map<string, number>();
 
@@ -137,7 +138,7 @@ export class SliccDip extends ThemedElement {
     const data = (event.data ?? {}) as FrameMessage;
     const port = (this.model as SliccModel).sprinkles;
     if (data.type === 'slicc-lick') {
-      if (!this.#readOnly())
+      if (!this.#readOnly() && this.#gesture(frame))
         port.dip?.(this.#ref, { action: String(data.action), data: data.data });
     } else if (data.type === 'slicc-size') {
       const height = dipHeight(data.height);
@@ -153,6 +154,16 @@ export class SliccDip extends ThemedElement {
       );
     } else await this.#chrome(source, data);
   };
+
+  #licked = Number.NEGATIVE_INFINITY;
+
+  #gesture(frame: HTMLIFrameElement): boolean {
+    const now = performance.now();
+    if (!navigator.userActivation?.isActive) return false;
+    if (this.shadowRoot?.activeElement !== frame || now - this.#licked < dipLickGap) return false;
+    this.#licked = now;
+    return true;
+  }
 
   #served = { fonts: false, icons: 0 };
 

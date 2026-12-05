@@ -109,6 +109,55 @@ async function loaded(page, id, index = 0) {
   );
 }
 
+async function click(page, spot) {
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await page.send('Input.dispatchMouseEvent', {
+      type,
+      x: spot.x,
+      y: spot.y,
+      button: 'left',
+      clickCount: 1,
+    });
+}
+
+async function press(page, id, index, selector) {
+  await page.evaluate(
+    (id, index) => {
+      window.dip(id, index).scrollIntoView({ block: 'center' });
+      return true;
+    },
+    id,
+    index
+  );
+  await page.until(
+    (id, index) => {
+      const rect = window.frame(id, index).getBoundingClientRect();
+      const now = [rect.x, rect.y, rect.width, rect.height].join();
+      window.steady = window.rect === now ? (window.steady ?? 0) + 1 : 0;
+      window.rect = now;
+      return window.steady >= 4;
+    },
+    id,
+    index
+  );
+  const spot = await page.evaluate(
+    async (id, index, selector) => {
+      const inner = await window.probe(
+        id,
+        index,
+        `const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };`
+      );
+      const rect = window.frame(id, index).getBoundingClientRect();
+      return { x: rect.x + inner.x, y: rect.y + inner.y };
+    },
+    id,
+    index,
+    selector
+  );
+  await click(page, spot);
+}
+
 test('an shtml block in a reply is a sandboxed inline card that fits its content and licks the cone', async (t) => {
   const page = await open(t);
   await page.evaluate(
@@ -176,8 +225,9 @@ test('an shtml block in a reply is a sandboxed inline card that fits its content
     );
     return Math.abs(window.frame('dip-a', 1).getBoundingClientRect().height - inner) <= 1;
   });
-  await page.evaluate(() => window.probe('dip-a', 1, "document.getElementById('high').click()"));
-  await page.evaluate(() => window.probe('dip-a', 0, "document.getElementById('low').click()"));
+  await press(page, 'dip-a', 1, '#high');
+  await page.until(() => window.licks().length === 1);
+  await press(page, 'dip-a', 0, '#low');
   await page.until(() => window.licks().length === 2);
   assert.deepEqual(await page.evaluate(() => window.licks()), [
     ['sprinkle', 'tide', { tide: 'high' }],
@@ -265,7 +315,7 @@ test('a streaming reply shows an open shtml fence as code, a closed one as an in
     await page.evaluate(() => window.probe('dip-c', 0, 'return typeof slicc.getState')),
     'function'
   );
-  await page.evaluate(() => window.probe('dip-c', 0, "document.getElementById('go').click()"));
+  await press(page, 'dip-c', 0, '#go');
   await page.until(() => window.licks().length === 1);
   assert.deepEqual(await page.evaluate(() => window.licks()), [['sprinkle', 'go', null]]);
   assert.deepEqual(page.errors, []);
@@ -508,5 +558,67 @@ test('a dip cannot grow past its cap, gets fonts once and a bounded set of icons
     await page.evaluate(() => window.frame('dip-t').getBoundingClientRect().height),
     1600
   );
+  assert.deepEqual(page.errors, []);
+});
+
+test('a dip licks only on a real click or key in it, once per gesture, never on load, a timer or a click elsewhere', async (t) => {
+  const page = await open(t);
+  const card = `<button id="go" onclick="slicc.lick('go'); slicc.lick('again')">Go</button>
+<script>
+  window.ticks = 0;
+  slicc.lick('load');
+  const timer = setInterval(() => {
+    slicc.lick('timer');
+    if (++window.ticks === 5) clearInterval(timer);
+  }, 20);
+</script>
+${probe}`;
+  await page.evaluate((text) => window.post('dip-h', [`Pick:\n\n${text}`]), fence(card));
+  await loaded(page, 'dip-h');
+  await page.until(async () => (await window.probe('dip-h', 0, 'return window.ticks')) === 5);
+  await page.evaluate(() => window.probe('dip-h', 0, "document.getElementById('go').click()"));
+  await page.evaluate(() => window.probe('dip-h', 0, 'return 1'));
+  assert.deepEqual(await page.evaluate(() => window.refs), []);
+  const elsewhere = await page.evaluate(() => {
+    const rect = window.chatPart('[data-id="dip-h"] p').getBoundingClientRect();
+    return { x: rect.x + 4, y: rect.y + rect.height / 2 };
+  });
+  await click(page, elsewhere);
+  assert.equal(await page.evaluate(() => navigator.userActivation.isActive), true);
+  await page.evaluate(() =>
+    window.probe(
+      'dip-h',
+      0,
+      "document.getElementById('go').focus(); window.focus(); slicc.lick('stolen'); return 1"
+    )
+  );
+  await page.evaluate(() => window.probe('dip-h', 0, 'return 1'));
+  assert.equal(
+    await page.evaluate(
+      () => window.dip('dip-h').shadowRoot.activeElement === window.frame('dip-h')
+    ),
+    false
+  );
+  assert.deepEqual(await page.evaluate(() => window.refs), []);
+  await press(page, 'dip-h', 0, '#go');
+  await page.until(() => window.licks().length === 1);
+  await page.evaluate(() => window.probe('dip-h', 0, 'return 1'));
+  assert.deepEqual(await page.evaluate(() => window.refs.map((item) => item.payload.action)), [
+    'go',
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  for (const type of ['keyDown', 'keyUp'])
+    await page.send('Input.dispatchKeyEvent', {
+      type,
+      key: 'Enter',
+      code: 'Enter',
+      windowsVirtualKeyCode: 13,
+      ...(type === 'keyDown' ? { text: '\r' } : {}),
+    });
+  await page.until(() => window.refs.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.licks()), [
+    ['sprinkle', 'go', null],
+    ['sprinkle', 'go', null],
+  ]);
   assert.deepEqual(page.errors, []);
 });
