@@ -95,7 +95,9 @@ function collect(nodes: Nodes[], found: Definitions): Definitions {
 }
 
 function lineStart(text: string, at: number): number {
-  return Math.max(text.lastIndexOf('\n', at), text.lastIndexOf('\r', at)) + 1;
+  let index = at;
+  while (index >= 0 && text[index] !== '\n' && text[index] !== '\r') index--;
+  return index + 1;
 }
 
 function blankBefore(text: string, start: number): boolean {

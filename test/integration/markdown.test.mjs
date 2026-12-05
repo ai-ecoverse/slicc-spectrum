@@ -224,6 +224,33 @@ test('a streaming reply renders like the finished text and keeps the DOM of its 
   assert.deepEqual(page.errors, []);
 });
 
+test('a long reply renders from scratch in about the same time with LF or CRLF line ends', async (t) => {
+  const page = await open(t);
+  const timed = await page.evaluate(async () => {
+    const run = async (id, end) => {
+      window.posted.length = 0;
+      window.model.agent.emit('messages', 'cone-sliccy');
+      await window.chatPart().updateComplete;
+      const text = Array.from(
+        { length: 6400 },
+        (_, n) => `${id} paragraph ${n} with a few words of prose to parse.`
+      ).join(end + end);
+      const start = performance.now();
+      await window.post(id, text);
+      const spent = performance.now() - start;
+      return { spent, blocks: window.rendered(id).childElementCount };
+    };
+    await run('warm', '\n');
+    const crlf = await run('crlf', '\r\n');
+    const lf = await run('lf', '\n');
+    return { crlf, lf };
+  });
+  assert.equal(timed.lf.blocks, 6400);
+  assert.equal(timed.crlf.blocks, 6400);
+  assert.ok(timed.lf.spent < timed.crlf.spent * 2 + 50, JSON.stringify(timed));
+  assert.deepEqual(page.errors, []);
+});
+
 test('memory entries render the same markdown as the chat', async (t) => {
   const page = await open(t);
   await page.evaluate(() => {

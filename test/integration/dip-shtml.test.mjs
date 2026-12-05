@@ -871,7 +871,7 @@ test('every case of the shared fence corpus renders the dips the agent accepts',
   assert.deepEqual(page.errors, []);
 });
 
-test('a click in a sprinkle panel, or a dip that mounts while the page is active, licks nothing', async (t) => {
+test('a click in a sprinkle panel gives a dip nothing to lick with', async (t) => {
   const page = await open(t);
   await page.evaluate(() => {
     const list = window.model.sprinkles.list.bind(window.model.sprinkles);
@@ -913,16 +913,57 @@ test('a click in a sprinkle panel, or a dip that mounts while the page is active
   await click(page, spot);
   assert.equal(await page.evaluate(() => navigator.userActivation.isActive), true);
   await page.evaluate(() => window.probe('dip-m', 0, "slicc.lick('sprinkle')"));
-  const eager = `<input id="x" autofocus onfocus="window.tries++; slicc.lick('autofocus')">
+  await page.evaluate(() => window.probe('dip-m', 0, 'return 1'));
+  assert.deepEqual(await page.evaluate(() => window.refs), []);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a dip that mounts while the page is active gets no focus, and focus moved into it licks nothing', async (t) => {
+  const page = await open(t);
+  await page.evaluate(() => {
+    window.chatPart('slicc-composer').focus();
+    return true;
+  });
+  await page.press('a');
+  const eager = `<input id="x" autofocus onfocus="log.push('x:' + phase); slicc.lick('autofocus')">
+<input id="y" onfocus="log.push('y:' + phase); slicc.lick('scripted')">
 <script>
-  window.tries = 0;
-  addEventListener('focus', () => { window.tries++; slicc.lick('focused'); });
-  window.tries++;
+  window.log = ['load'];
+  window.phase = 'mount';
+  document.getElementById('y').focus();
   slicc.lick('load');
 </script>${probe}`;
   await page.evaluate((text) => window.post('dip-n', [text]), fence(eager));
   assert.equal(await page.evaluate(() => navigator.userActivation.isActive), true);
   await loaded(page, 'dip-n');
+  const state = (code = '') =>
+    page.evaluate(
+      (code) =>
+        window.probe(
+          'dip-n',
+          0,
+          `${code}
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return {
+            log: window.log.slice(),
+            focused: document.activeElement.id || document.activeElement.localName,
+            active: navigator.userActivation.isActive,
+          };`
+        ),
+      code
+    );
+  const refs = () =>
+    page.evaluate(async () => {
+      await window.probe('dip-n', 0, 'return 1');
+      return window.refs.map((item) => item.payload.action);
+    });
+  assert.deepEqual(await state(), { log: ['load'], focused: 'body', active: false });
+  assert.deepEqual(await state("phase = 'script'; document.getElementById('y').focus();"), {
+    log: ['load'],
+    focused: 'body',
+    active: false,
+  });
+  assert.deepEqual(await refs(), []);
   await page.evaluate(() => {
     const before = document.createElement('button');
     before.id = 'before-dip';
@@ -930,22 +971,17 @@ test('a click in a sprinkle panel, or a dip that mounts while the page is active
     before.focus();
     return true;
   });
+  await page.evaluate(() => window.probe('dip-n', 0, "phase = 'tab'; return 1"));
   await page.press('Tab');
   await page.until(() => window.probe('dip-n', 0, "return document.activeElement.id === 'x'"));
-  const tried = await page.evaluate(() =>
-    window.probe(
-      'dip-n',
-      0,
-      'return { tries: window.tries, active: navigator.userActivation.isActive }'
-    )
-  );
-  assert.ok(tried.tries >= 2, JSON.stringify(tried));
-  assert.equal(tried.active, false);
-  await page.evaluate(async () => {
-    for (const id of ['dip-m', 'dip-n']) await window.probe(id, 0, 'return 1');
-    return true;
+  assert.deepEqual(await state(), { log: ['load', 'x:tab'], focused: 'x', active: false });
+  assert.deepEqual(await refs(), []);
+  assert.deepEqual(await state("phase = 'focused'; document.getElementById('y').focus();"), {
+    log: ['load', 'x:tab', 'y:focused'],
+    focused: 'y',
+    active: false,
   });
-  assert.deepEqual(await page.evaluate(() => window.refs), []);
+  assert.deepEqual(await refs(), []);
   assert.deepEqual(page.errors, []);
 });
 
