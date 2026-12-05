@@ -45,15 +45,19 @@ export function inScope(memories: readonly Memory[], scope: string): number {
     : memories.filter((memory) => memory.scope === scope).length;
 }
 
+export function sharedScope(scope: MemoryScope): boolean {
+  return scope.id === 'global' || (scope.name === 'global' && !scope.group);
+}
+
 export function emptyNote(total: number, filtered: boolean, scope: MemoryScope | null): string {
   if (filtered && total) return 'No memories match.';
   if (!scope) return 'No memories yet.';
-  if (scope.id === 'global') return 'No shared memories yet.';
+  if (sharedScope(scope)) return 'No shared memories yet.';
   return `No memories for ${scope.label} yet.`;
 }
 
 export function scopeLabel(scope: MemoryScope): MemoryScope {
-  return scope.id === 'global' ? { ...scope, label: 'Shared' } : scope;
+  return sharedScope(scope) ? { ...scope, label: 'Shared' } : scope;
 }
 
 export const scopeGroups = { cones: 'Cones', roles: 'Roles' } as const;
@@ -79,12 +83,12 @@ export const scopeIcons: Record<ScopeKind, TemplateResult> = {
 };
 
 export function scopeKind(scope: MemoryScope): ScopeKind {
-  if (scope.id === 'global') return 'shared';
+  if (sharedScope(scope)) return 'shared';
   return scope.group === 'roles' || scope.id.startsWith('role:') ? 'role' : 'cone';
 }
 
 export function scopeMark(scope: MemoryScope): string {
-  return scope.id === 'global' ? 'Shared' : `${scope.label} only`;
+  return sharedScope(scope) ? 'Shared' : `${scope.label} only`;
 }
 
 export function tagRepeated(tag: MemoryTag, section: string, filter: TagFilter): boolean {
