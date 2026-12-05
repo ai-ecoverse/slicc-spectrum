@@ -13,7 +13,7 @@ import { DummyFollow, type FollowScenario } from './follow.ts';
 import { DummyGuests, type GuestsScenario } from './guests.ts';
 import { DummyImport, type ImportScenario } from './import.ts';
 import { DummyLive, DummySwitches, type LiveScenario } from './live.ts';
-import { DummyMemory } from './memory.ts';
+import { DummyMemory, type MemoryStyle } from './memory.ts';
 import { agentSections, DummyMonitor } from './monitor.ts';
 import {
   DummyNetwork,
@@ -85,6 +85,7 @@ export interface DummyOptions {
   login?: DummyLogin;
   budget?: BudgetScenario;
   older?: 'paged' | 'off';
+  memory?: MemoryStyle;
 }
 
 export interface DummyModel extends SliccModel {
@@ -278,6 +279,7 @@ export function createDummyModel({
   login,
   budget = 'plain',
   older = 'off',
+  memory: memoryStyle = 'legacy',
 }: DummyOptions = {}): DummyModel {
   const time = clock(delay);
   const capturePortsOn = capturePorts(capture, live, switches, time);
@@ -332,14 +334,18 @@ export function createDummyModel({
       transport,
       servers
     ),
-    memory: new DummyMemory(extras.memories, () => [
-      { id: 'global', label: 'Everyone' },
-      ...agent
-        .list()
-        .filter((cone) => cone.kind === 'cone')
-        .map((cone) => ({ id: cone.id, label: cone.name, group: 'cones' as const })),
-      { id: 'role:reviewer', label: 'reviewer', group: 'roles' },
-    ]),
+    memory: new DummyMemory(
+      extras.memories,
+      () => [
+        { id: 'global', label: 'Everyone' },
+        ...agent
+          .list()
+          .filter((cone) => cone.kind === 'cone')
+          .map((cone) => ({ id: cone.id, label: cone.name, group: 'cones' as const })),
+        { id: 'role:reviewer', label: 'reviewer', group: 'roles' },
+      ],
+      memoryStyle
+    ),
     sprinkles: new DummySprinkles(
       sprinkles === 'cones' ? [...extras.sprinkles, ...extras.coneSprinkles] : extras.sprinkles,
       agent,

@@ -569,7 +569,7 @@ Also available through View and the rails.
 #### `<slicc-memory>`
 
 What agents remember, grouped by section: search, filter by scope and tag, expand, edit, add and forget.
-The scope picker starts on **Everyone** (`*`), which lists every memory with its scope on it (`.scope[data-scope]`); `global` reads **Shared** whatever the port calls it, and the cones and roles follow.
+The scope picker starts on **Everyone** (`*`), which lists every memory with its scope on it (`.scope[data-scope]`); the shared scope (`id: 'global'`, or an ungrouped scope with `name: 'global'`) reads **Shared** whatever the port calls it, and the cones and roles follow.
 The count (“N of M memories”) counts the memories in the picked scope.
 With a search or tag filter that hides everything it says “No memories match.”, otherwise “No memories yet.”, “No shared memories yet.” or “No memories for {scope} yet.”
 Each memory is a row (`li.row[data-id]`, divided from the next by one straight hairline, a square-ended `--swc-border-width-100` rule in the neutral border colour that spans the row, even where the row's hover fill is rounded) with one structure open or closed: the title line (`.head`, the disclosure button) keeps its chevron, title and marks where they are, and the text below it (`.content`) shows two whole lines closed (the clamp leaves room for one paragraph gap, so a second paragraph's first line is never half cut and doesn't move when the row opens) and grows into the full text in place when the row opens, so opening only adds height below. It stays open across a layout switch. Open rows (`data-open`) take no fill, so nothing reads as selected; the chevron turns down. Height and chevron move like Spectrum's accordion (`--swc-animation-duration-100`, ease in and out), and not at all under `prefers-reduced-motion`. A click on a closed row's text opens it too.
@@ -865,11 +865,13 @@ The optional `commands()` adds more copyable commands under that text, in order,
 Later backed by: `@ai-ecoverse/slicc-agent`.
 Memories with scope, section, tag and body; `save` and `remove`.
 `source: 'notes'` marks free text the panel shows as an entry titled after its section; saving it makes it an entry.
-The optional `scopes()` lists the scope picker's choices as `{ id, label, group }`, ungrouped first, then under “Cones” and “Roles”; without it the picker offers `global` and each cone.
-Either way the panel puts its own **Everyone** (`*`, every memory) first and labels `global` **Shared**.
+The optional `scopes()` lists the scope picker's choices as `{ id, name, label, group }`, ungrouped first, then under “Cones” and “Roles”; without it the picker offers `global` and each cone.
+The optional `name` is the scope's own name when `id` is an opaque handle (slicc-agent 8.4.5+ sends UUIDs): an ungrouped scope with `name: 'global'` is the shared scope, like `id: 'global'`.
+Either way the panel puts its own **Everyone** (`*`, every memory) first and labels the shared scope **Shared**, with the group icon and the “Shared” mark.
 The panel re-reads `scopes()` on `memories` and `agents`, so emit `memories` when the list changes.
 A scope that disappears falls back to Everyone.
-A memory remembered while Everyone is picked goes to `global`.
+A memory remembered while Everyone is picked goes to `global`; a port with opaque ids maps that to its shared scope.
+`createDummyModel({ memory: 'agent' })` (`?memory=agent` on `/ui/`, `legacy` by default) serves scopes the way slicc-agent does: invented UUID ids with the old id as `name` (the shared scope labelled Shared), memories on those ids, and `save` mapping `scope: 'global'` to the shared scope.
 
 #### `monitor`
 

@@ -5,9 +5,9 @@ import { launch } from './chrome.mjs';
 const chrome = await launch();
 after(() => chrome.close());
 
-async function open(t) {
+async function open(t, extra = {}) {
   const page = await chrome.page(t);
-  await page.goto(`/ui/?${new URLSearchParams({ delay: '5', color: 'light' })}`);
+  await page.goto(`/ui/?${new URLSearchParams({ delay: '5', color: 'light', ...extra })}`);
   await page.until(() => window.ready === true && window.app.dock.api.panels.length > 0);
   t.after(() => page.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => {}));
   await page.evaluate(() => {
@@ -432,6 +432,108 @@ for (const width of [1280, 420]) {
       await page.until(() => !window.part('.row[data-id=mem-6][data-open]'));
       await page.until(settled, 'mem-6');
     }
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+for (const style of ['legacy', 'agent']) {
+  test(`the shared scope reads Shared with the group icon and its own empty note, with ${style} scope ids`, async (t) => {
+    const page = await open(t, style === 'agent' ? { memory: 'agent' } : {});
+    const ids = await page.evaluate(() =>
+      Object.fromEntries(
+        window.model.memory.scopes().map((scope) => [scope.name ?? scope.id, scope.id])
+      )
+    );
+    if (style === 'agent') {
+      assert.match(ids.global, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+      assert.ok(!Object.values(ids).includes('global'), JSON.stringify(ids));
+    } else assert.equal(ids.global, 'global');
+    const marks = () =>
+      Object.fromEntries(
+        window
+          .parts('.row .head .mark.scope')
+          .map((mark) => [
+            mark.closest('.row').dataset.id,
+            [
+              mark.dataset.scope,
+              mark.getAttribute('aria-label'),
+              mark.querySelector('[aria-hidden=true]').localName,
+            ],
+          ])
+      );
+    const shared = [ids.global, 'Shared', 'swc-icon-people-group'];
+    const harbor = [ids['cone-harbor'], 'harbor only', 'swc-icon-user'];
+    const reviewer = [ids['role:reviewer'], 'reviewer only', 'swc-icon-user-settings'];
+    assert.deepEqual(await page.evaluate(marks), {
+      'mem-1': shared,
+      'mem-2': shared,
+      'mem-3': shared,
+      'mem-4': shared,
+      'mem-5': shared,
+      'mem-6': harbor,
+      'mem-7': harbor,
+      'mem-8': [ids['cone-release'], 'release-notes only', 'swc-icon-user'],
+      'mem-9': reviewer,
+      'mem-10': reviewer,
+    });
+    await page.evaluate(() => {
+      window.part('.row[data-id=mem-1] .head').click();
+      return true;
+    });
+    await page.until(() => !!window.part('.row[data-id=mem-1] [data-label=scope]'));
+    assert.equal(
+      await page.evaluate(() =>
+        window.part('.row[data-id=mem-1] [data-label=scope]').textContent.trim()
+      ),
+      'Shared'
+    );
+    assert.equal(
+      await page.evaluate(
+        (id) =>
+          window
+            .part(`.tools sp-picker[label=Scope] sp-menu-item[value="${id}"]`)
+            .textContent.trim(),
+        ids.global
+      ),
+      'Shared'
+    );
+
+    await page.evaluate(() => {
+      window.part('[data-action=remember]').click();
+      return true;
+    });
+    await page.until(() => !!window.part('.editor [name=title]'));
+    await page.evaluate(() => {
+      window.part('.editor [name=title]').value = 'Quiet hours';
+      window.part('.editor swc-button[variant=accent]').click();
+      return true;
+    });
+    await page.until(() => !!window.part('.row[data-id=mem-new-1] .mark.scope'));
+    assert.deepEqual((await page.evaluate(marks))['mem-new-1'], shared);
+
+    const pick = (id) =>
+      page.evaluate((id) => {
+        const picker = window.part('.tools sp-picker[label=Scope]');
+        picker.value = id;
+        picker.dispatchEvent(new Event('change'));
+        return true;
+      }, id);
+    await page.evaluate((id) => {
+      for (const memory of window.model.memory.list())
+        if (memory.scope === id) window.model.memory.remove(memory.id);
+      return true;
+    }, ids.global);
+    await pick(ids.global);
+    await page.until(() => !!window.part('.note'));
+    assert.deepEqual(
+      await page.evaluate(() => [
+        window.part('.bar > span').textContent,
+        window.part('.note').textContent,
+      ]),
+      ['0 of 0 memories', 'No shared memories yet.']
+    );
+    await pick(ids['cone-sliccy']);
+    await page.until(() => window.part('.note')?.textContent === 'No memories for sliccy yet.');
     assert.deepEqual(page.errors, []);
   });
 }

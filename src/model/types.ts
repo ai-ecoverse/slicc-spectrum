@@ -696,6 +696,7 @@ export interface Memory {
 
 export interface MemoryScope {
   id: string;
+  name?: string;
   label: string;
   group?: 'cones' | 'roles';
 }
