@@ -382,12 +382,13 @@ export interface Change {
   after: string | null;
   agentId: string | null;
   repo?: string;
+  handle?: string;
 }
 
 export interface ChangesPort extends Subscribable<{ changes: readonly Change[] }> {
   changes(): readonly Change[];
-  accept(path: string): void;
-  revert(path: string): Promise<void>;
+  accept(path: string, handle?: string): void;
+  revert(path: string, handle?: string): Promise<void>;
   unavailable?(): string | null;
   commands?(): readonly string[];
 }
@@ -412,8 +413,8 @@ export interface FilePort extends Subscribable<FileEvents> {
   write(path: string, text: string, agentId?: string | null): Promise<void>;
   remove(path: string, agentId?: string | null): Promise<void>;
   changes(): readonly Change[];
-  accept(path: string): void;
-  revert(path: string): Promise<void>;
+  accept(path: string, handle?: string): void;
+  revert(path: string, handle?: string): Promise<void>;
   mountFolder?(path?: string): Promise<string | null>;
   mounts?(): readonly string[];
   mountInfo?(): readonly MountInfo[];

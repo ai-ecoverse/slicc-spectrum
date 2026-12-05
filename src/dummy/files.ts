@@ -16,8 +16,15 @@ export interface DummyMount {
   files: Record<string, string>;
 }
 
+export interface ChangeCall {
+  action: 'accept' | 'revert';
+  path: string;
+  handle: string | undefined;
+}
+
 export class DummyFiles extends Emitter<FileEvents> implements FilePort {
   mount: DummyMount | null;
+  received: ChangeCall[] = [];
   mountFolder?: (path?: string) => Promise<string | null>;
   mounts?: () => readonly string[];
   mountInfo?: () => readonly MountInfo[];
@@ -30,6 +37,7 @@ export class DummyFiles extends Emitter<FileEvents> implements FilePort {
   #directories = new Set<string>();
   #modified = new Map<string, number>();
   #changes = new Map<string, Change>();
+  #revision = 0;
   #clock: Clock;
 
   constructor(
@@ -113,7 +121,8 @@ export class DummyFiles extends Emitter<FileEvents> implements FilePort {
       return;
     }
     const status = before === null ? 'added' : after === null ? 'deleted' : 'modified';
-    this.#changes.set(path, { path, status, before, after, agentId });
+    const handle = `rev:${String(++this.#revision).padStart(6, '0')}`;
+    this.#changes.set(path, { path, status, before, after, agentId, handle });
   }
 
   #announce(path: string): void {
@@ -141,12 +150,14 @@ export class DummyFiles extends Emitter<FileEvents> implements FilePort {
     return [...this.#changes.values()].sort((a, b) => a.path.localeCompare(b.path));
   }
 
-  accept(path: string): void {
+  accept(path: string, handle?: string): void {
+    this.received.push({ action: 'accept', path, handle });
     this.#changes.delete(path);
     this.emit('changes', this.changes());
   }
 
-  async revert(path: string): Promise<void> {
+  async revert(path: string, handle?: string): Promise<void> {
+    this.received.push({ action: 'revert', path, handle });
     const change = this.#changes.get(path);
     if (!change) return;
     await this.#clock.sleep();

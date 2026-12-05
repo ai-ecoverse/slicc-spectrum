@@ -376,6 +376,7 @@ export const pending: Change[] = [
     before: cacheBefore,
     after: cacheAfter,
     agentId: 'cone-harbor',
+    handle: 'rev:7b1e09',
   },
   {
     path: '/workspace/harbor/src/lib/retry.ts',
@@ -383,6 +384,7 @@ export const pending: Change[] = [
     before: null,
     after: retry,
     agentId: 'scoop-otter',
+    handle: 'rev:c42a7f',
   },
   {
     path: '/workspace/harbor/src/routes/forecast.ts',
@@ -390,6 +392,7 @@ export const pending: Change[] = [
     before: forecastBefore,
     after: forecastAfter,
     agentId: 'scoop-otter',
+    handle: 'rev:3d9f50',
   },
   {
     path: '/workspace/harbor/src/legacy/xml.ts',
@@ -397,6 +400,7 @@ export const pending: Change[] = [
     before: legacyXml,
     after: null,
     agentId: 'cone-harbor',
+    handle: 'rev:e80b16',
   },
   {
     path: '/workspace/harbor/static/radar.png',
@@ -413,6 +417,7 @@ export const skillEdit: Change = {
   before: skill,
   after: `${skill}4. Link each change to its pull request.\n`,
   agentId: null,
+  handle: 'rev:5a6c21',
 };
 
 export const models: ModelOption[] = [

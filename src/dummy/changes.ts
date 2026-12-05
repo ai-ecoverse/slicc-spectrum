@@ -35,12 +35,12 @@ export class DummyChanges implements ChangesPort {
     });
   }
 
-  accept(path: string): void {
-    this.#files.accept(path);
+  accept(path: string, handle?: string): void {
+    this.#files.accept(path, handle);
   }
 
-  revert(path: string): Promise<void> {
-    return this.#files.revert(path);
+  revert(path: string, handle?: string): Promise<void> {
+    return this.#files.revert(path, handle);
   }
 
   unavailable(): string | null {
