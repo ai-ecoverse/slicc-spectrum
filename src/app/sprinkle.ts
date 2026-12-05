@@ -315,9 +315,10 @@ export function frameDocument(
   source: string,
   color: Color,
   name: string,
-  state?: { value: unknown }
+  state?: { value: unknown },
+  style = ''
 ): string {
-  const scheme = `<style>${sprinkleTokens}${theme}</style>`;
+  const scheme = `<style>${sprinkleTokens}${theme}${style}</style>`;
   const light = `<script>document.documentElement.classList.toggle('theme-light', ${color === 'light'});</script>`;
   const script = `<script data-name="${name.replace(/"/g, '&quot;')}">${bridge}</script>`;
   const injection =
@@ -359,7 +360,7 @@ export async function frameFonts(
   );
 }
 
-interface FrameMessage {
+export interface FrameMessage {
   type?: string;
   action?: string;
   data?: unknown;
@@ -370,6 +371,16 @@ interface FrameMessage {
   method?: unknown;
   args?: unknown;
   request?: unknown;
+}
+
+export async function frameChrome(source: Window, data: FrameMessage, color: Color): Promise<void> {
+  if (data.type === 'slicc-icons' && Array.isArray(data.names)) {
+    source.postMessage({ type: 'slicc-icons', icons: await icons(data.names) }, '*');
+  } else if (data.type === 'slicc-ready') {
+    source.postMessage({ type: 'slicc-theme', color }, '*');
+    const fonts = await frameFonts(installedFonts(), document.baseURI);
+    source.postMessage({ type: 'slicc-fonts', fonts }, '*');
+  }
 }
 
 export const cgiMethods: ReadonlySet<string> = new Set<SprinkleMethod>([
@@ -570,12 +581,6 @@ export class SliccSprinkle extends ThemedElement {
         data: data.data,
         target: data.target,
       });
-    } else if (data.type === 'slicc-icons' && Array.isArray(data.names)) {
-      source.postMessage({ type: 'slicc-icons', icons: await icons(data.names) }, '*');
-    } else if (data.type === 'slicc-ready') {
-      source.postMessage({ type: 'slicc-theme', color: this.color }, '*');
-      const fonts = await frameFonts(installedFonts(), document.baseURI);
-      source.postMessage({ type: 'slicc-fonts', fonts }, '*');
     } else if (data.type === 'slicc-size' && typeof data.height === 'number') {
       this.height = data.height;
     } else if (data.type === 'slicc-call') {
@@ -586,7 +591,7 @@ export class SliccSprinkle extends ThemedElement {
       this.#close(data.id);
     } else if (data.type === 'slicc-reload') {
       this.#reload();
-    }
+    } else await frameChrome(source, data, this.color);
   };
 
   #runs = new Map<string, CgiRun>();

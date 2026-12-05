@@ -464,6 +464,10 @@ class GuestSprinkles extends Emitter<SprinkleEvents> implements SprinklePort {
   send(): void {
     this.#refused.push('sprinkles.send');
   }
+
+  dip(): void {
+    this.#refused.push('sprinkles.dip');
+  }
 }
 
 export interface GuestOptions {

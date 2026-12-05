@@ -814,10 +814,25 @@ export interface SprinkleCgiReply extends SprinkleCgiChunk {
   stream: string | null;
 }
 
+export interface DipRef {
+  agentId: string;
+  messageId: string;
+  index: number;
+}
+
+export interface DipPayload {
+  action: string;
+  data: unknown;
+}
+
+export type DipMethod = 'getState' | 'setState';
+
 export interface SprinklePort extends Subscribable<SprinkleEvents> {
   list(): readonly Sprinkle[];
   send(id: string, payload: unknown): void;
   call?(id: string, method: SprinkleMethod, args: readonly unknown[]): Promise<unknown>;
+  dip?(ref: DipRef, payload: DipPayload): void;
+  dipCall?(ref: DipRef, method: DipMethod, args: readonly unknown[]): Promise<unknown>;
 }
 
 export type TrayConnection =

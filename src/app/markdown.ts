@@ -25,17 +25,23 @@ import { highlight } from './highlight.ts';
 type Output = TemplateResult | string | typeof nothing;
 type Definitions = Map<string, Definition>;
 
+export type DipRender = (source: string, index: number) => TemplateResult;
+
 interface Context {
   definitions: Definitions;
   strict: boolean;
   level: number | null;
   streaming: boolean;
+  dip?: DipRender;
+  dips: Map<Nodes, number>;
+  holders: Set<RootContent>;
 }
 
 export interface MarkdownOptions {
   strict?: boolean;
   level?: number;
   streaming?: boolean;
+  dip?: DipRender;
 }
 
 interface Parsed {
@@ -242,8 +248,12 @@ function flow(node: RootContent, context: Context): Output {
       return paragraph(node, context, false, nothing);
     case 'heading':
       return html`<p class="heading" role="heading" aria-level=${Math.min(context.level === null ? node.depth + 2 : context.level + 1, 6)}>${inline(node, context)}</p>`;
-    case 'code':
-      return html`<pre class="code" data-lang=${node.lang || nothing}><code>${node.lang && (!context.streaming || closed.has(node)) ? highlight(node.value, node.lang!) : node.value}</code></pre>`;
+    case 'code': {
+      const sealed = !context.streaming || closed.has(node);
+      const index = context.dips.get(node);
+      if (sealed && index !== undefined) return context.dip!(node.value, index);
+      return html`<pre class="code" data-lang=${node.lang || nothing}><code>${node.lang && sealed ? highlight(node.value, node.lang!) : node.value}</code></pre>`;
+    }
     case 'list':
       return list(node, context);
     case 'table':
@@ -262,6 +272,7 @@ function flow(node: RootContent, context: Context): Output {
 }
 
 function block(node: RootContent, context: Context): Output {
+  if (context.holders.has(node)) return flow(node, context);
   const key = `${context.strict}:${context.level}:${context.streaming}`;
   const cache = rendered.get(key) ?? new WeakMap<RootContent, Output>();
   rendered.set(key, cache);
@@ -273,13 +284,31 @@ function block(node: RootContent, context: Context): Output {
   return output;
 }
 
+function shtml(node: Nodes, found: Map<Nodes, number>): boolean {
+  if (node.type === 'code' && node.lang === 'shtml') {
+    found.set(node, found.size);
+    return true;
+  }
+  return 'children' in node && node.children.map((child) => shtml(child, found)).includes(true);
+}
+
+export function dipCount(text: string): number {
+  const found = new Map<Nodes, number>();
+  for (const node of parse(text).blocks) shtml(node, found);
+  return found.size;
+}
+
 export function markdown(text: string, options: MarkdownOptions = {}): TemplateResult {
   const { blocks, definitions } = parse(text);
-  const context = {
+  const dips = new Map<Nodes, number>();
+  const context: Context = {
     definitions,
     strict: options.strict === true,
     level: options.level ?? null,
     streaming: options.streaming === true,
+    dip: options.dip,
+    dips,
+    holders: new Set(options.dip ? blocks.filter((node) => shtml(node, dips)) : []),
   };
   return html`${blocks.map((node) => block(node, context))}`;
 }

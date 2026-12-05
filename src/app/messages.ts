@@ -46,7 +46,7 @@ import type {
 } from '../model/types.ts';
 import { ansi, type Surface } from './ansi.ts';
 import { end } from './command.ts';
-import { markdown } from './markdown.ts';
+import { dipCount, markdown } from './markdown.ts';
 import { type Copied, signInDetails, signInText } from './sign-in.ts';
 import { toolResult, toolResultCss } from './tool-exit.ts';
 import { headline } from './tool-title.ts';
@@ -74,6 +74,7 @@ export interface Handlers {
   licks?: ViewSet;
   runs?: ViewSet;
   detail?: { has(id: string): boolean; toggle(id: string): void };
+  dip?(source: string, index: number): TemplateResult;
   commands?: {
     seen(id: string): boolean;
     armed(event: MouseEvent): boolean;
@@ -609,11 +610,15 @@ function delegation(
 function part(
   entry: Exclude<MessagePart, { type: 'tool' }>,
   handlers: Handlers,
-  streaming: boolean
+  streaming: boolean,
+  offset: number
 ): TemplateResult {
   switch (entry.type) {
-    case 'text':
-      return html`<div class="text markdown">${markdown(entry.text, { streaming })}</div>`;
+    case 'text': {
+      const dip = handlers.dip;
+      const render = dip && ((source: string, index: number) => dip(source, offset + index));
+      return html`<div class="text markdown">${markdown(entry.text, { streaming, dip: render })}</div>`;
+    }
     case 'thinking':
       return html`<div class="thinking">${entry.text}</div>`;
     case 'media':
@@ -659,9 +664,21 @@ export function parts(
   showThinking: boolean,
   streaming = false
 ): TemplateResult[] {
-  return entries.flatMap((entry) =>
-    entry.type === 'tool' || silent(entry, showThinking) ? [] : [part(entry, handlers, streaming)]
-  );
+  let offset = 0;
+  return entries.flatMap((entry) => {
+    if (entry.type === 'tool' || silent(entry, showThinking)) return [];
+    const at = offset;
+    if (entry.type === 'text' && handlers.dip) offset += dipCount(entry.text);
+    return [part(entry, handlers, streaming, at)];
+  });
+}
+
+function dipper(message: AssistantMessage, handlers: Handlers): Handlers['dip'] {
+  const { model, agentId } = handlers;
+  if (!model?.sprinkles.dip || !agentId) return undefined;
+  const preview = message.status === 'streaming';
+  return (source, index) =>
+    html`<slicc-dip data-dip=${index} .model=${model} agent=${agentId} message=${message.id} index=${index} .source=${source} ?preview=${preview} ?readonly=${handlers.readOnly}></slicc-dip>`;
 }
 
 export function toolTail(message: Message, showThinking: boolean): boolean {
@@ -828,6 +845,7 @@ export function assistant(
             cancelLogin: (account) => handlers.cancelLogin?.(account, message.id),
             copySignIn: (account, _id, code) => handlers.copySignIn?.(account, message.id, code),
             dropping: () => handlers.dropping(message.id),
+            dip: dipper(message, handlers),
           },
           showThinking,
           message.status === 'streaming'

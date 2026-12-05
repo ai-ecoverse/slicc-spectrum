@@ -1,5 +1,8 @@
 import { Emitter } from '../model/emitter.ts';
 import type {
+  DipMethod,
+  DipPayload,
+  DipRef,
   FilePort,
   Sprinkle,
   SprinkleCgiChunk,
@@ -68,6 +71,23 @@ export class DummySprinkles extends Emitter<SprinkleEvents> implements SprinkleP
       data.action || 'event',
       JSON.stringify(data.data ?? null, null, 2)
     );
+  }
+
+  dip(ref: DipRef, payload: DipPayload): void {
+    this.#agent.lick(
+      ref.agentId,
+      'sprinkle',
+      'Dip',
+      payload.action || 'event',
+      JSON.stringify(payload.data ?? null, null, 2)
+    );
+  }
+
+  async dipCall(ref: DipRef, method: DipMethod, args: readonly unknown[]): Promise<unknown> {
+    const key = `dip:${ref.agentId}/${ref.messageId}/${ref.index}`;
+    if (method === 'getState') return structuredClone(this.#state.get(key) ?? null);
+    this.#state.set(key, structuredClone(args[0] ?? null));
+    return undefined;
   }
 
   async call(id: string, method: SprinkleMethod, args: readonly unknown[]): Promise<unknown> {
