@@ -210,6 +210,18 @@
       "dips": []
     },
     {
+      "name": "a complete tag on a lazy line starts an HTML block in the list item",
+      "parts": ["- x\n</span>\n  ```shtml\n  <b>a</b>\n  ```"],
+      "count": 0,
+      "dips": []
+    },
+    {
+      "name": "a list item that starts blank ends at the blank line after it",
+      "parts": ["-\n\n    ```shtml\n    <b>a</b>\n    ```"],
+      "count": 0,
+      "dips": []
+    },
+    {
       "name": "shtml inside indented code",
       "parts": ["    ```shtml\n    <b>a</b>\n    ```"],
       "count": 0,
