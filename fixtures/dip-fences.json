@@ -1,0 +1,265 @@
+{
+  "about": "Each case is the text parts of one assistant reply, in order. count is the number of shtml fences (mdast code nodes whose lang is exactly shtml, parsed with the options in src/app/markdown.ts) across the parts. dips are the closed ones, which go live once the reply is done: index is the 0-based fence order across the parts, source is the fence's content.",
+  "cases": [
+    {
+      "name": "a closed backtick fence",
+      "parts": ["Pick one:\n\n```shtml\n<button>Go</button>\n```"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "source": "<button>Go</button>"
+        }
+      ]
+    },
+    {
+      "name": "a closed tilde fence",
+      "parts": ["~~~shtml\n<button>Go</button>\n~~~"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "source": "<button>Go</button>"
+        }
+      ]
+    },
+    {
+      "name": "an info string with more words after shtml",
+      "parts": ["```shtml card\n<b>Tide</b>\n```"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "source": "<b>Tide</b>"
+        }
+      ]
+    },
+    {
+      "name": "an empty closed fence",
+      "parts": ["```shtml\n```"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "source": ""
+        }
+      ]
+    },
+    {
+      "name": "a fence left open at the end of the message",
+      "parts": ["Here:\n\n```shtml\n<button>Go</button>"],
+      "count": 1,
+      "dips": []
+    },
+    {
+      "name": "a closed fence and then an open one",
+      "parts": ["```shtml\n<b>a</b>\n```\n\n```shtml\n<b>b</b>"],
+      "count": 2,
+      "dips": [
+        {
+          "index": 0,
+          "source": "<b>a</b>"
+        }
+      ]
+    },
+    {
+      "name": "a longer closing fence closes",
+      "parts": ["```shtml\n<b>a</b>\n````"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "source": "<b>a</b>"
+        }
+      ]
+    },
+    {
+      "name": "a shorter closing fence does not close",
+      "parts": ["````shtml\n<b>a</b>\n```"],
+      "count": 1,
+      "dips": []
+    },
+    {
+      "name": "a tilde line does not close a backtick fence",
+      "parts": ["```shtml\n<b>a</b>\n~~~"],
+      "count": 1,
+      "dips": []
+    },
+    {
+      "name": "a closing fence indented three spaces closes",
+      "parts": ["```shtml\n<b>a</b>\n   ```"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "source": "<b>a</b>"
+        }
+      ]
+    },
+    {
+      "name": "a closing fence indented four spaces does not close",
+      "parts": ["```shtml\n<b>a</b>\n    ```"],
+      "count": 1,
+      "dips": []
+    },
+    {
+      "name": "a closing fence after > outside a quote does not close",
+      "parts": ["```shtml\n<b>a</b>\n> ```"],
+      "count": 1,
+      "dips": []
+    },
+    {
+      "name": "a closing fence with text after it does not close",
+      "parts": ["```shtml\n<b>a</b>\n``` done"],
+      "count": 1,
+      "dips": []
+    },
+    {
+      "name": "CR line endings",
+      "parts": ["```shtml\r<b>a</b>\r```"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "source": "<b>a</b>"
+        }
+      ]
+    },
+    {
+      "name": "CRLF line endings",
+      "parts": ["```shtml\r\n<b>a</b>\r\n```"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "source": "<b>a</b>"
+        }
+      ]
+    },
+    {
+      "name": "a fence closed inside a quote",
+      "parts": ["> ```shtml\n> <b>a</b>\n> ```"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "source": "<b>a</b>"
+        }
+      ]
+    },
+    {
+      "name": "a fence cut off by the end of its quote",
+      "parts": ["> ```shtml\n> <b>a</b>\n\nAfter the quote."],
+      "count": 1,
+      "dips": []
+    },
+    {
+      "name": "a fence closed inside a list item",
+      "parts": ["- Pick:\n\n  ```shtml\n  <b>a</b>\n  ```"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "source": "<b>a</b>"
+        }
+      ]
+    },
+    {
+      "name": "a fence closed inside a task list item",
+      "parts": ["- [ ] Pick:\n\n  ```shtml\n  <b>a</b>\n  ```"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "source": "<b>a</b>"
+        }
+      ]
+    },
+    {
+      "name": "a fence cut off by the end of its list item",
+      "parts": ["- ```shtml\n  <b>a</b>\n\nAfter the list."],
+      "count": 1,
+      "dips": []
+    },
+    {
+      "name": "shtml inside indented code",
+      "parts": ["    ```shtml\n    <b>a</b>\n    ```"],
+      "count": 0,
+      "dips": []
+    },
+    {
+      "name": "shtml inside an HTML comment",
+      "parts": ["<!--\n```shtml\n<b>a</b>\n```\n-->"],
+      "count": 0,
+      "dips": []
+    },
+    {
+      "name": "shtml inside a longer outer fence",
+      "parts": ["````md\n```shtml\n<b>a</b>\n```\n````"],
+      "count": 0,
+      "dips": []
+    },
+    {
+      "name": "shtml inside a tilde outer fence",
+      "parts": ["~~~md\n```shtml\n<b>a</b>\n```\n~~~"],
+      "count": 0,
+      "dips": []
+    },
+    {
+      "name": "the language is case-sensitive",
+      "parts": ["```SHTML\n<b>a</b>\n```"],
+      "count": 0,
+      "dips": []
+    },
+    {
+      "name": "a language that only starts with shtml",
+      "parts": ["```shtml5\n<b>a</b>\n```"],
+      "count": 0,
+      "dips": []
+    },
+    {
+      "name": "inline code is not a fence",
+      "parts": ["Write ```shtml <b>a</b>``` inline."],
+      "count": 0,
+      "dips": []
+    },
+    {
+      "name": "an html fence is not a dip",
+      "parts": ["```html\n<b>a</b>\n```"],
+      "count": 0,
+      "dips": []
+    },
+    {
+      "name": "indexes count across text parts",
+      "parts": ["```shtml\n<b>a</b>\n```", "Then:\n\n```shtml\n<b>b</b>\n```"],
+      "count": 2,
+      "dips": [
+        {
+          "index": 0,
+          "source": "<b>a</b>"
+        },
+        {
+          "index": 1,
+          "source": "<b>b</b>"
+        }
+      ]
+    },
+    {
+      "name": "an open fence in an earlier part still takes an index",
+      "parts": ["```shtml\n<b>a</b>", "```shtml\n<b>b</b>\n```"],
+      "count": 2,
+      "dips": [
+        {
+          "index": 1,
+          "source": "<b>b</b>"
+        }
+      ]
+    },
+    {
+      "name": "a fence in a table cell is not a fence",
+      "parts": ["| a |\n| - |\n| ```shtml ``` |"],
+      "count": 0,
+      "dips": []
+    }
+  ]
+}

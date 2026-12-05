@@ -11,7 +11,7 @@ import type {
   RootContent,
   Table,
 } from 'mdast';
-import { fromMarkdown, type Options } from 'mdast-util-from-markdown';
+import { type CompileContext, fromMarkdown, type Options } from 'mdast-util-from-markdown';
 import { gfmAutolinkLiteralFromMarkdown } from 'mdast-util-gfm-autolink-literal';
 import { gfmStrikethroughFromMarkdown } from 'mdast-util-gfm-strikethrough';
 import { gfmTableFromMarkdown } from 'mdast-util-gfm-table';
@@ -65,6 +65,7 @@ const options: Options = {
     gfmStrikethroughFromMarkdown(),
     gfmTableFromMarkdown(),
     gfmTaskListItemFromMarkdown(),
+    { enter: { codeFencedFence: fence } },
   ],
 };
 
@@ -80,26 +81,9 @@ const cache = new Map<string, Parsed>();
 const streams: Parsed[] = [];
 const rendered = new Map<string, WeakMap<RootContent, Output>>();
 const closed = new WeakSet<Nodes>();
-const opening = /^[\s>]*(`{3,}|~{3,})/;
-const closing = /^[\s>]*(`{3,}|~{3,})[ \t]*$/;
 
-function sealed(source: string): boolean {
-  const lines = source.split('\n');
-  const open = lines[0]!.match(opening)![1]!;
-  const end = lines.length > 1 ? lines.at(-1)!.match(closing)?.[1] : undefined;
-  return !!end && end[0] === open[0] && end.length >= open.length;
-}
-
-function seal(nodes: Nodes[], source: string): void {
-  for (const node of nodes) {
-    if (
-      node.type === 'code' &&
-      node.lang &&
-      sealed(source.slice(node.position!.start.offset, node.position!.end.offset))
-    )
-      closed.add(node);
-    if ('children' in node) seal(node.children, source);
-  }
+function fence(this: CompileContext): void {
+  if (this.data.flowCodeInside) closed.add(this.stack.at(-2) as Nodes);
 }
 
 function collect(nodes: Nodes[], found: Definitions): Definitions {
@@ -123,7 +107,6 @@ function parse(text: string, whole = false): Parsed {
       : streams.find((entry) => text.startsWith(entry.text))) ?? empty;
   const tail = base.starts[base.keep] ?? 0;
   const tree = fromMarkdown(text.slice(tail), options);
-  seal(tree.children, text.slice(tail));
   const blocks = [...base.blocks.slice(0, base.keep), ...tree.children];
   const starts = [
     ...base.starts.slice(0, base.keep),
@@ -302,9 +285,9 @@ function shtml(node: Nodes, found: Map<Nodes, number>): boolean {
   return 'children' in node && node.children.map((child) => shtml(child, found)).includes(true);
 }
 
-export function dipCount(text: string): number {
+export function dipCount(text: string, whole = true): number {
   const found = new Map<Nodes, number>();
-  for (const node of parse(text, true).blocks) shtml(node, found);
+  for (const node of parse(text, whole).blocks) shtml(node, found);
   return found.size;
 }
 

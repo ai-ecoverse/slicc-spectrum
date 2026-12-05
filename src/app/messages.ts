@@ -665,11 +665,14 @@ export function parts(
   streaming = false
 ): TemplateResult[] {
   let offset = 0;
+  let before: string | undefined;
   return entries.flatMap((entry) => {
     if (entry.type === 'tool' || silent(entry, showThinking)) return [];
-    const at = offset;
-    if (entry.type === 'text' && handlers.dip) offset += dipCount(entry.text);
-    return [part(entry, handlers, streaming, at)];
+    if (entry.type === 'text' && handlers.dip) {
+      if (before !== undefined) offset += dipCount(before, !streaming);
+      before = entry.text;
+    }
+    return [part(entry, handlers, streaming, offset)];
   });
 }
 

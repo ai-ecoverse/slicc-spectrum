@@ -1,7 +1,7 @@
 import { css, html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import type { DipRef, SliccModel, SprinklePort } from '../model/types.ts';
-import { ThemedElement } from './base.ts';
+import { type Color, ThemedElement } from './base.ts';
 import style from './dip-theme.css';
 import { onWatch, watchOnly } from './follow.ts';
 import { cgiRefusal, type FrameMessage, frameChrome, frameDocument } from './sprinkle.ts';
@@ -10,6 +10,7 @@ export const dipNoFiles = "A dip can't read files.";
 export const dipNoCgi = 'A dip has no cgi-bin/.';
 export const dipMaxHeight = 1600;
 export const dipIconNames = 64;
+export const dipIconName = 64;
 export const dipIconRequests = 256;
 export const dipHeights = 128;
 export const dipLickGap = 500;
@@ -24,8 +25,7 @@ export function dipKey(source: string): string {
   return `${source.length}:${(hash >>> 0).toString(36)}`;
 }
 
-function remember(source: string, height: number): void {
-  const key = dipKey(source);
+function remember(key: string, height: number): void {
   heights.delete(key);
   heights.set(key, height);
   if (heights.size > dipHeights) heights.delete(heights.keys().next().value!);
@@ -54,6 +54,27 @@ export const dipActions = `<script>document.addEventListener('click', (event) =>
 export function dipDocument(source: string): string {
   if (/^\s*<(!doctype|html)\b/i.test(source)) return source + dipActions;
   return `<!DOCTYPE html><html><head><meta charset="utf-8">${dipActions}</head><body class="sprinkle-inline">${source}</body></html>`;
+}
+
+export const dipRelay = `(() => {
+  const inner = document.querySelector('iframe').contentWindow;
+  addEventListener('message', (event) => {
+    const message = event.data;
+    if (event.source === parent) {
+      if (message?.type === 'slicc-theme') document.documentElement.style.colorScheme = message.color === 'light' ? 'light' : 'dark';
+      inner.postMessage(message, '*');
+    } else if (event.source === inner && (message?.type !== 'slicc-lick' || navigator.userActivation?.isActive)) {
+      parent.postMessage(message, '*');
+    }
+  });
+})();`;
+
+function attribute(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+}
+
+export function dipWrapper(doc: string, title: string, color: Color): string {
+  return `<!DOCTYPE html><html style="color-scheme:${color}"><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe sandbox="allow-scripts allow-forms" title="${attribute(title)}" srcdoc="${attribute(doc)}"></iframe><script>${dipRelay}</script></body></html>`;
 }
 
 interface Held {
@@ -138,13 +159,14 @@ export class SliccDip extends ThemedElement {
     const data = (event.data ?? {}) as FrameMessage;
     const port = (this.model as SliccModel).sprinkles;
     if (data.type === 'slicc-lick') {
-      if (!this.#readOnly() && this.#gesture(frame))
+      if (!this.#readOnly() && this.#gesture())
         port.dip?.(this.#ref, { action: String(data.action), data: data.data });
     } else if (data.type === 'slicc-size') {
       const height = dipHeight(data.height);
-      if (height === undefined) return;
+      const key = this.#key();
+      if (height === undefined || (height === this.height && heights.get(key) === height)) return;
       this.height = height;
-      remember(this.source, height);
+      remember(key, height);
     } else if (data.type === 'slicc-call') {
       await this.#call(source, data, port);
     } else if (data.type === 'slicc-cgi') {
@@ -157,12 +179,19 @@ export class SliccDip extends ThemedElement {
 
   #licked = Number.NEGATIVE_INFINITY;
 
-  #gesture(frame: HTMLIFrameElement): boolean {
+  #gesture(): boolean {
     const now = performance.now();
-    if (!navigator.userActivation?.isActive) return false;
-    if (this.shadowRoot?.activeElement !== frame || now - this.#licked < dipLickGap) return false;
+    if (!navigator.userActivation?.isActive || now - this.#licked < dipLickGap) return false;
     this.#licked = now;
     return true;
+  }
+
+  #hashed = { source: '', key: dipKey('') };
+
+  #key(): string {
+    if (this.#hashed.source !== this.source)
+      this.#hashed = { source: this.source, key: dipKey(this.source) };
+    return this.#hashed.key;
   }
 
   #served = { fonts: false, icons: 0 };
@@ -171,7 +200,13 @@ export class SliccDip extends ThemedElement {
     if (data.type === 'slicc-icons') {
       if (!Array.isArray(data.names) || this.#served.icons >= dipIconRequests) return;
       this.#served.icons++;
-      const names = [...new Set(data.names)].slice(0, dipIconNames);
+      const names = [
+        ...new Set(
+          data.names
+            .slice(0, dipIconNames)
+            .filter((name) => typeof name === 'string' && name.length <= dipIconName)
+        ),
+      ];
       await frameChrome(source, { type: 'slicc-icons', names }, this.color);
     } else if (data.type === 'slicc-ready' && this.#served.fonts) {
       source.postMessage({ type: 'slicc-theme', color: this.color }, '*');
@@ -240,7 +275,11 @@ export class SliccDip extends ThemedElement {
   #document(state?: { value: unknown }): string {
     const key = `${!!state}\n${this.source}`;
     if (this.#frame.key !== key) {
-      const doc = frameDocument(dipDocument(this.source), this.color, 'dip', state, style);
+      const doc = dipWrapper(
+        frameDocument(dipDocument(this.source), this.color, 'dip', state, style),
+        dipTitle(this.source),
+        this.color
+      );
       this.#frame = { key, doc };
       this.#served = { fonts: false, icons: 0 };
     }
@@ -255,7 +294,7 @@ export class SliccDip extends ThemedElement {
 
   render(): TemplateResult {
     const stateful = this.#stateful();
-    const height = this.height || heights.get(dipKey(this.source)) || 120;
+    const height = this.height || heights.get(this.#key()) || 120;
     if (stateful && !this.#held.ready)
       return html`<div class="frame" style=${`height:${height}px`}></div>`;
     const watch = this.#watch();

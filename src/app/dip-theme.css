@@ -50,6 +50,15 @@ input[type="range"] {
   border-radius: 2px;
   outline: none;
 }
+input[type="range"]:focus-visible {
+  outline: var(--swc-focus-indicator-thickness) solid var(--s2-border-focus);
+  outline-offset: var(--swc-focus-ring-gap);
+}
+@media (forced-colors: active) {
+  input[type="range"]:focus-visible {
+    outline-color: Highlight;
+  }
+}
 input[type="range"]::-webkit-slider-thumb {
   appearance: none;
   width: 18px;
