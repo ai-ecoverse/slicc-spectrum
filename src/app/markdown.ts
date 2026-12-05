@@ -94,8 +94,13 @@ function collect(nodes: Nodes[], found: Definitions): Definitions {
   return found;
 }
 
+function lineStart(text: string, at: number): number {
+  return Math.max(text.lastIndexOf('\n', at), text.lastIndexOf('\r', at)) + 1;
+}
+
 function blankBefore(text: string, start: number): boolean {
-  return !text.slice(text.lastIndexOf('\n', start - 2) + 1, start - 1).trim();
+  const end = text.slice(start - 2, start) === '\r\n' ? start - 2 : start - 1;
+  return !text.slice(lineStart(text, end - 1), end).trim();
 }
 
 function parse(text: string, whole = false): Parsed {
@@ -110,9 +115,7 @@ function parse(text: string, whole = false): Parsed {
   const blocks = [...base.blocks.slice(0, base.keep), ...tree.children];
   const starts = [
     ...base.starts.slice(0, base.keep),
-    ...tree.children.map(
-      (node) => text.lastIndexOf('\n', tail + node.position!.start.offset! - 1) + 1
-    ),
+    ...tree.children.map((node) => lineStart(text, tail + node.position!.start.offset! - 1)),
   ];
   let keep = Math.max(blocks.length - 1, 0);
   while (keep > 0 && !blankBefore(text, starts[keep]!)) keep--;

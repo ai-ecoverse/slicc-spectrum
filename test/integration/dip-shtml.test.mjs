@@ -773,6 +773,17 @@ test('a dip bounds its icon names before deduplicating, stops answering past its
   const page = await open(t);
   await page.evaluate((text) => window.post('dip-q', [text]), fence(`<p>Icons</p>${probe}`));
   await loaded(page, 'dip-q');
+  await page.evaluate(() => {
+    window.asks = [];
+    addEventListener('message', (event) => {
+      if (
+        event.source === window.frame('dip-q').contentWindow &&
+        event.data?.type === 'slicc-icons'
+      )
+        window.asks.push([Object.keys(event.data).sort().join(), event.data.names.length]);
+    });
+    return true;
+  });
   assert.deepEqual(
     await page.evaluate(() =>
       window.probe(
@@ -782,7 +793,7 @@ test('a dip bounds its icon names before deduplicating, stops answering past its
         addEventListener('message', (event) => {
           if (event.source === parent && event.data?.type === 'slicc-icons') seen.push(Object.keys(event.data.icons));
         });
-        const post = (names) => parent.postMessage({ type: 'slicc-icons', names }, '*');
+        const post = (names) => parent.postMessage({ type: 'slicc-icons', names, extra: 'x'.repeat(1000) }, '*');
         post([...Array(64).fill('gone'), 'hand']);
         post(['hand', 'h'.repeat(65)]);
         for (let at = 0; at < 300; at++) post(['hand']);
@@ -791,6 +802,15 @@ test('a dip bounds its icon names before deduplicating, stops answering past its
       )
     ),
     { answers: 255, empty: 1, names: ['hand'] }
+  );
+  const asks = await page.evaluate(() => window.asks);
+  assert.deepEqual(
+    {
+      count: asks.length,
+      keys: [...new Set(asks.map(([keys]) => keys))],
+      most: Math.max(...asks.map(([, length]) => length)),
+    },
+    { count: 255, keys: ['names,type'], most: 64 }
   );
   const heights = await page.evaluate(async () => {
     const make = async (source) => {
@@ -848,5 +868,139 @@ test('every case of the shared fence corpus renders the dips the agent accepts',
     seen,
     corpus.cases.map(({ name, count, dips }) => ({ name, count, dips }))
   );
+  assert.deepEqual(page.errors, []);
+});
+
+test('a click in a sprinkle panel, or a dip that mounts while the page is active, licks nothing', async (t) => {
+  const page = await open(t);
+  await page.evaluate(() => {
+    const list = window.model.sprinkles.list.bind(window.model.sprinkles);
+    window.model.sprinkles.list = () => [
+      ...list(),
+      {
+        id: 'tap-probe',
+        name: 'tap-probe',
+        title: 'Tap probe',
+        icon: 'hand',
+        agentId: 'cone-sliccy',
+        html: '<button id="b" style="width:100%;height:160px">Tap</button>',
+      },
+    ];
+    window.model.sprinkles.emit('sprinkles', window.model.sprinkles.list());
+    window.app.show('sprinkle:tap-probe');
+    window.sprinkleFrame = () =>
+      window
+        .$('slicc-app', 'slicc-dock')
+        .content('sprinkle:tap-probe')
+        ?.shadowRoot?.querySelector('iframe');
+    return true;
+  });
+  await page.evaluate(
+    (text) => window.post('dip-m', [text]),
+    fence(`<p id="t">Harbor</p>${probe}`)
+  );
+  await loaded(page, 'dip-m');
+  await page.until(() => {
+    const rect = window.sprinkleFrame()?.getBoundingClientRect();
+    return !!rect && rect.width > 0 && rect.height > 100;
+  });
+  const spot = await page.evaluate(() => {
+    const rect = window.sprinkleFrame().getBoundingClientRect();
+    const dip = window.frame('dip-m').getBoundingClientRect();
+    return { x: rect.x + 40, y: rect.y + 40, chat: dip.width > 0 && dip.height > 0 };
+  });
+  assert.equal(spot.chat, true);
+  await click(page, spot);
+  assert.equal(await page.evaluate(() => navigator.userActivation.isActive), true);
+  await page.evaluate(() => window.probe('dip-m', 0, "slicc.lick('sprinkle')"));
+  const eager = `<input id="x" autofocus onfocus="window.tries++; slicc.lick('autofocus')">
+<script>
+  window.tries = 0;
+  addEventListener('focus', () => { window.tries++; slicc.lick('focused'); });
+  window.tries++;
+  slicc.lick('load');
+</script>${probe}`;
+  await page.evaluate((text) => window.post('dip-n', [text]), fence(eager));
+  assert.equal(await page.evaluate(() => navigator.userActivation.isActive), true);
+  await loaded(page, 'dip-n');
+  await page.evaluate(() => {
+    const before = document.createElement('button');
+    before.id = 'before-dip';
+    window.dip('dip-n').before(before);
+    before.focus();
+    return true;
+  });
+  await page.press('Tab');
+  await page.until(() => window.probe('dip-n', 0, "return document.activeElement.id === 'x'"));
+  const tried = await page.evaluate(() =>
+    window.probe(
+      'dip-n',
+      0,
+      'return { tries: window.tries, active: navigator.userActivation.isActive }'
+    )
+  );
+  assert.ok(tried.tries >= 2, JSON.stringify(tried));
+  assert.equal(tried.active, false);
+  await page.evaluate(async () => {
+    for (const id of ['dip-m', 'dip-n']) await window.probe(id, 0, 'return 1');
+    return true;
+  });
+  assert.deepEqual(await page.evaluate(() => window.refs), []);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a malformed color setting reaches the dip wrapper and frame only as light or dark', async (t) => {
+  const page = await open(t, {
+    color:
+      'dark"><script>parent.postMessage({ type: "slicc-lick", action: "x" }, "*")</script><i class="',
+  });
+  await page.evaluate((text) => window.post('dip-w', [text]), fence(`<p>Theme</p>${probe}`));
+  await loaded(page, 'dip-w');
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const frame = window.frame('dip-w');
+      const wrapper = new DOMParser().parseFromString(frame.srcdoc, 'text/html');
+      return {
+        style: wrapper.documentElement.getAttribute('style'),
+        scripts: wrapper.scripts.length,
+        injected: wrapper.querySelectorAll('i').length,
+        scheme: frame.style.colorScheme,
+      };
+    }),
+    { style: 'color-scheme:dark', scripts: 1, injected: 0, scheme: 'dark' }
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('a streaming reply with CR line endings keeps one dip per fence through to done', async (t) => {
+  const page = await open(t);
+  const seen = await page.evaluate(async (text) => {
+    const found = [];
+    for (const [tail, status] of [
+      ['', 'streaming'],
+      [' ', 'streaming'],
+      ['  x', 'streaming'],
+      ['  x\r\rD', 'streaming'],
+      ['  x\r\rD', 'done'],
+    ]) {
+      await window.post('dip-r', [text + tail], status);
+      found.push(
+        [...window.chatPart('[data-id="dip-r"]').querySelectorAll('slicc-dip')].map((dip) => [
+          dip.index,
+          dip.source,
+          dip.preview,
+        ])
+      );
+    }
+    return found;
+  }, 'A\n\nB\r\r~~~shtml\r<p>one</p>\r<p>two</p>\r~~~\r\rC');
+  const card = '<p>one</p>\r<p>two</p>';
+  assert.deepEqual(seen, [
+    [[0, card, true]],
+    [[0, card, true]],
+    [[0, card, true]],
+    [[0, card, true]],
+    [[0, card, false]],
+  ]);
   assert.deepEqual(page.errors, []);
 });

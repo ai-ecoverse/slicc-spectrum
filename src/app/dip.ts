@@ -58,14 +58,22 @@ export function dipDocument(source: string): string {
 
 export const dipRelay = `(() => {
   const inner = document.querySelector('iframe').contentWindow;
+  let icons = 0;
   addEventListener('message', (event) => {
-    const message = event.data;
+    let message = event.data;
     if (event.source === parent) {
       if (message?.type === 'slicc-theme') document.documentElement.style.colorScheme = message.color === 'light' ? 'light' : 'dark';
       inner.postMessage(message, '*');
-    } else if (event.source === inner && (message?.type !== 'slicc-lick' || navigator.userActivation?.isActive)) {
-      parent.postMessage(message, '*');
+      return;
     }
+    if (event.source !== inner) return;
+    if (message?.type === 'slicc-lick' && !navigator.userActivation?.isActive) return;
+    if (message?.type === 'slicc-icons') {
+      if (!Array.isArray(message.names) || icons >= ${dipIconRequests}) return;
+      icons++;
+      message = { type: 'slicc-icons', names: message.names.slice(0, ${dipIconNames}).filter((name) => typeof name === 'string' && name.length <= ${dipIconName}) };
+    }
+    parent.postMessage(message, '*');
   });
 })();`;
 
@@ -73,8 +81,12 @@ function attribute(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 }
 
+export function dipScheme(color: Color): Color {
+  return color === 'light' ? 'light' : 'dark';
+}
+
 export function dipWrapper(doc: string, title: string, color: Color): string {
-  return `<!DOCTYPE html><html style="color-scheme:${color}"><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe sandbox="allow-scripts allow-forms" title="${attribute(title)}" srcdoc="${attribute(doc)}"></iframe><script>${dipRelay}</script></body></html>`;
+  return `<!DOCTYPE html><html style="color-scheme:${dipScheme(color)}"><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe sandbox="allow-scripts allow-forms" title="${attribute(title)}" srcdoc="${attribute(doc)}"></iframe><script>${dipRelay}</script></body></html>`;
 }
 
 interface Held {
@@ -298,7 +310,7 @@ export class SliccDip extends ThemedElement {
     if (stateful && !this.#held.ready)
       return html`<div class="frame" style=${`height:${height}px`}></div>`;
     const watch = this.#watch();
-    const frame = html`<iframe title=${dipTitle(this.source)} sandbox="allow-scripts allow-forms" ?inert=${this.#readOnly()} style=${`color-scheme:${this.color};height:${height}px;`} .srcdoc=${this.#document(stateful ? this.#held : undefined)}></iframe>`;
+    const frame = html`<iframe title=${dipTitle(this.source)} sandbox="allow-scripts allow-forms" ?inert=${this.#readOnly()} style=${`color-scheme:${dipScheme(this.color)};height:${height}px;`} .srcdoc=${this.#document(stateful ? this.#held : undefined)}></iframe>`;
     return html`<div class="frame">${keyed(this.#mounts, frame)}</div>
       ${watch ? html`<div class="view-only" data-view-only>View only on this device</div>` : nothing}`;
   }
