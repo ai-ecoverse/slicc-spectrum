@@ -137,9 +137,12 @@ export function captureAlwaysHint(approval: CaptureApproval): string {
 }
 
 export const extensionLabels = Object.freeze({
-  allow: 'Allow once',
-  allowed: 'Allowed once',
-  explain: 'A changed file or an upgrade asks again.',
+  allow: 'Allow this version',
+  allowed: 'Allowed',
+  later: 'Later',
+  explain:
+    'This exact version loads again without asking. A changed file or an upgrade asks again, and Deny is remembered too.',
+  waits: 'It waits until you answer. Later keeps it in Approvals.',
 });
 
 export const extensionAsking = 'The agent wants to load this pi extension:';
@@ -472,7 +475,10 @@ export function waiting(model: SliccModel | null, now: number): Approval[] {
       (approval) =>
         placeable(approval) && approval.expiresAt > now && Object.hasOwn(titles, approval.kind)
     )
-    .sort((a, b) => a.createdAt - b.createdAt);
+    .sort(
+      (a, b) =>
+        Number(a.kind === 'extension') - Number(b.kind === 'extension') || a.createdAt - b.createdAt
+    );
 }
 
 const titles: Record<Approval['kind'], Record<'ask' | 'elsewhere' | 'expired', string>> = {
@@ -1167,7 +1173,15 @@ export class SliccApprovals extends ModelElement {
     event.preventDefault();
     if (this.gone) this.close();
     else if (this.failure?.id === approval.id) this.#dismiss(approval);
+    else if (approval.kind === 'extension') this.#defer(approval);
     else void this.decide(approval, 'deny');
+  }
+
+  #defer(approval: Approval): void {
+    if (this.busy || this.#pending.has(approval.id)) return;
+    this.#closed.add(approval.id);
+    this.#showing = null;
+    this.requestUpdate();
   }
 
   #button(
@@ -1260,6 +1274,7 @@ export class SliccApprovals extends ModelElement {
     return html`${this.#button(approval, 'deny', click ? 'Cancel' : 'Deny', 'secondary')}
       ${stops(approval) ? html`${this.#button(approval, 'stop', 'Deny and stop', 'secondary')}${this.wrapped ? html`<span slot="button" class="break" aria-hidden="true"></span>` : nothing}` : nothing}
       ${always ? this.#button(approval, 'always', alwaysLabel(approval), 'secondary') : stops(approval) && awaitsAlways(approval) ? html`<swc-button slot="button" class="room" variant="secondary" fill-style="outline" aria-hidden="true" inert>${alwaysLabel(approval)}</swc-button>` : nothing}
+      ${approval.kind === 'extension' ? html`<swc-button slot="button" variant="secondary" fill-style="outline" data-action="later" ?disabled=${!!this.busy} @click=${() => this.#defer(approval)}>${extensionLabels.later}</swc-button>` : nothing}
       ${offersOnce(approval) ? this.#button(approval, 'once', onceLabel(approval), 'accent') : nothing}`;
   }
 
@@ -1281,7 +1296,7 @@ export class SliccApprovals extends ModelElement {
 
   #deadline(approval: Approval): TemplateResult {
     if (approval.kind === 'extension')
-      return html`<p class="timer" data-waits>It waits until you answer.</p>`;
+      return html`<p class="timer" data-waits>${extensionLabels.waits}</p>`;
     return html`<p class="timer" data-timer>${approval.kind === 'click' ? 'Cancelled' : 'Denied'} automatically in ${countdown(approval.expiresAt - this.now)}.</p>`;
   }
 
