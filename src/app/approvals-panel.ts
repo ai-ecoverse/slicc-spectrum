@@ -16,6 +16,7 @@ import type {
   ApprovalRun,
   ApprovalState,
   ApprovalsPort,
+  ExtensionApproval,
   SliccModel,
   SudoApproval,
 } from '../model/types.ts';
@@ -35,13 +36,13 @@ import {
   extensionName,
   extensionUnavailable,
   extensionView,
-  identity,
   type Judged,
   leveled,
   levels,
   offersAlways,
   offersOnce,
   onceLabel,
+  pinned,
   placeable,
   shortHash,
   stops,
@@ -610,8 +611,8 @@ export class SliccApprovalsPanel extends ModelElement {
     return this.#act(id, decision, () => decide(id, decision));
   }
 
-  #unchanged(live: Approval): boolean {
-    if (placeable(live) && this.#seen.get(live.id) === identity(live)) return true;
+  #unchanged(live: ExtensionApproval): boolean {
+    if (placeable(live) && this.#seen.get(live.id) === pinned(live)) return true;
     this.#arming.arm();
     this.requestUpdate();
     return false;
@@ -699,7 +700,7 @@ export class SliccApprovalsPanel extends ModelElement {
       if (state !== 'pending') continue;
       const extension = approval.kind === 'extension';
       const key = extension
-        ? identity(approval)
+        ? pinned(approval)
         : JSON.stringify([approval.kind, approval.createdAt, approved(approval)]);
       const seen = this.#seen.get(approval.id);
       if (seen !== key) this.#ends.forget(approval.id);

@@ -594,6 +594,11 @@ export function onceLabel(approval: Approval): string {
   return approval.kind === 'extension' ? extensionLabels.allow : 'Allow once';
 }
 
+export function pinned(approval: ExtensionApproval): string {
+  const { name, version, integrity, registers, dir, files } = extensionView(approval);
+  return JSON.stringify([name, version, integrity, registers, dir, [...files].sort()]);
+}
+
 export function identity(approval: Approval): string {
   const extra = extras(approval);
   return JSON.stringify([approval.kind, approval.createdAt, approved(approval), ...extra]);

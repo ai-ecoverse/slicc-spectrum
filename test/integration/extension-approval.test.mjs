@@ -565,6 +565,41 @@ test('in the Approvals panel a masked row can only be denied, and a hash replace
   assert.deepEqual(page.errors, []);
 });
 
+test('in the Approvals panel Allow once goes through when history and list differ only in what is not the package', async (t) => {
+  const page = await panelOnly(t, 'history');
+  await page.evaluate((id) => {
+    const approvals = window.model.approvals;
+    const history = approvals.history;
+    approvals.history = () =>
+      history().map((record) =>
+        record.approval.id === id
+          ? {
+              ...record,
+              approval: {
+                ...record.approval,
+                requester: { ...record.approval.requester, where: 'Studio Mac' },
+                files: [...record.approval.files].reverse(),
+              },
+            }
+          : record
+      );
+    return true;
+  }, id);
+  await raise(page, extension());
+  await page.until(
+    (id) => window.inRow(id, '[data-summary]')?.textContent === 'pi-harbor-tides@1.4.2',
+    id
+  );
+  await armed(page, '[data-decision]');
+  await press(page, (id) => window.inRow(id, '[data-action=once]'), id);
+  await page.until(() => window.model.approvals.decisions.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.model.approvals.decisions), [
+    ['apr-open', 'deny'],
+    [id, 'once'],
+  ]);
+  assert.deepEqual(page.errors, []);
+});
+
 test('in the Approvals panel a malformed extension record is skipped and the others still render and decide', async (t) => {
   const page = await panelOnly(t, 'history');
   await page.evaluate((valid) => {
