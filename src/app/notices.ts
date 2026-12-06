@@ -6,13 +6,19 @@ import { css, html, nothing, type TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import type { Approval, Notice, NoticesPort, SliccModel } from '../model/types.ts';
 import {
+  allowable,
   asking,
   captureLine,
   captureWaiting,
   clickWhere,
   deadline,
+  extensionFound,
+  extensionName,
+  extensionUnavailable,
+  extensionView,
   guestWaiting,
   secretWaiting,
+  shortHash,
   sudo,
   trayAsking,
   waiting,
@@ -244,6 +250,17 @@ export class SliccNotices extends ModelElement {
           <p>Denied automatically at ${deadline(approval.expiresAt)}.</p>
         </div>
       </div>`;
+    if (approval.kind === 'extension') {
+      const view = extensionView(approval);
+      return html`<div class="notice" role="status" data-approval-notice=${approval.id} data-approval-kind="extension" data-tone="warning">
+        <swc-icon-alert-triangle></swc-icon-alert-triangle>
+        <div class="text">
+          <span class="title">Waiting for approval of a pi extension</span>
+          ${allowable(view) ? html`<p>${extensionName(view)} · <code data-integrity>${shortHash(view.integrity)}</code></p><p>${extensionFound(view)}</p>` : html`<p data-unavailable>${extensionUnavailable}</p>`}
+          <p>It waits for an owner device to answer.</p>
+        </div>
+      </div>`;
+    }
     if (approval.kind !== 'sudo')
       return html`<div class="notice" role="status" data-approval-notice=${approval.id} data-approval-kind=${approval.kind} data-tone="warning">
         <swc-icon-alert-triangle></swc-icon-alert-triangle>

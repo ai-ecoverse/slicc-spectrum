@@ -1346,6 +1346,21 @@ export interface CaptureApproval {
   verdictError?: string;
 }
 
+export interface ExtensionApproval {
+  id: string;
+  kind: 'extension';
+  requester: ApprovalRequester;
+  name: string;
+  version: string;
+  integrity: string;
+  registers: string;
+  dir: string;
+  files: readonly string[];
+  createdAt: number;
+  expiresAt: number;
+  always: boolean;
+}
+
 export type Approval =
   | SudoApproval
   | GuestMessageApproval
@@ -1353,7 +1368,8 @@ export type Approval =
   | TrayApproval
   | SecretApproval
   | ClickApproval
-  | CaptureApproval;
+  | CaptureApproval
+  | ExtensionApproval;
 
 export type ApprovalEnd = 'answered' | 'withdrawn' | 'expired';
 
