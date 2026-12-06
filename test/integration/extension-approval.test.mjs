@@ -22,7 +22,7 @@ const other = '0123456789abcdef'.repeat(4);
 const found =
   'Found by a quick scan of its code: tools tide_table, harbor_log; events tool_call; APIs exec. It may register more.';
 const warning =
-  'Its code runs inside the agent, with the agent’s access. A changed file or an upgrade asks again.';
+  'Its code runs inside the agent, with the agent’s access. This exact version loads again without asking. A changed file or an upgrade asks again, and Deny is remembered too.';
 const unavailable = 'Package details aren’t available yet, so it can’t be allowed.';
 const masked = {
   name: 'WAITING',
@@ -112,7 +112,8 @@ const raise = (page, approval) =>
   }, approval);
 
 const deny = ['deny', 'Deny'];
-const once = ['once', 'Allow once'];
+const once = ['once', 'Allow this version'];
+const later = ['later', 'Later'];
 
 test('an extension approval shows its full identity, bounded details and the warning by the buttons, and allows once', async (t) => {
   const page = await open(t, 'extension');
@@ -132,8 +133,8 @@ test('an extension approval shows its full identity, bounded details and the war
     files: ['package.json', 'index.js', 'lib/tides.js'],
     notes: false,
     timer: null,
-    waits: 'It waits until you answer.',
-    actions: [deny, once],
+    waits: 'It waits until you answer. Later keeps it in Approvals.',
+    actions: [deny, later, once],
     disabled: [],
     byButtons: true,
     focused: 'deny',
@@ -196,7 +197,7 @@ test('a masked extension can only be denied until its real details replace it, t
       hash: null,
       files: [],
       hint: unavailable,
-      actions: [deny, once],
+      actions: [deny, later, once],
       disabled: ['once'],
       byButtons: true,
       focused: 'deny',
@@ -288,7 +289,7 @@ test('a malformed extension request is skipped and an incomplete one offers only
     [
       'The agent wants to load a pi extension.',
       'Package details are incomplete, so it can’t be allowed.',
-      [deny],
+      [deny, later],
       true,
     ]
   );
@@ -343,15 +344,81 @@ test('an extension approval never offers Always allow, even when the port sends 
   await raise(page, extension({ always: true }));
   await ask(page);
   const card = await page.evaluate(() => window.card());
-  assert.deepEqual(card.actions, [deny, once]);
+  assert.deepEqual(card.actions, [deny, later, once]);
   await page.evaluate(() => {
     const element = window.$('slicc-app', 'slicc-approvals');
     return element.decide(window.model.approvals.list()[0], 'always').then(() => true);
   });
   assert.deepEqual(await page.evaluate(() => window.model.approvals.decisions), []);
+  assert.deepEqual(page.errors, []);
+});
+
+test('Escape and Later hide an extension request without deciding it, it stays in Approvals, and a new hash asks again', async (t) => {
+  const page = await open(t, 'none');
+  await raise(page, extension());
+  await ask(page);
   await page.press('Escape');
   await page.until(() => !window.approvals().querySelector('dialog'));
-  assert.deepEqual(await page.evaluate(() => window.model.approvals.decisions), [[id, 'deny']]);
+  await raise(page, {
+    id: 'apr-sudo',
+    kind: 'sudo',
+    requester: { kind: 'agent', name: 'docs-pass', agentId: 'scoop-docs' },
+    command: 'ls /etc',
+    cwd: '/',
+    expiresAt: Date.now() + 300000,
+    always: false,
+  });
+  await page.until(() => window.approvals().querySelector('dialog')?.dataset.kind === 'sudo');
+  await clickApproval(page, 'deny');
+  await page.until(() => !window.approvals().querySelector('dialog'));
+  assert.deepEqual(await page.evaluate(() => window.model.approvals.decisions), [
+    ['apr-sudo', 'deny'],
+  ]);
+  assert.deepEqual(
+    await page.evaluate(() => window.model.approvals.list().map((item) => item.id)),
+    [id]
+  );
+  await raise(page, extension({ integrity: other }));
+  await ask(page);
+  assert.equal(await page.evaluate(() => window.card().hash), other);
+  await clickApproval(page, 'later');
+  await page.until(() => !window.approvals().querySelector('dialog'));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(
+    await page.evaluate(() => window.model.approvals.list().map((item) => item.id)),
+    [id]
+  );
+  assert.equal(await page.evaluate(() => !!window.approvals().querySelector('dialog')), false);
+  assert.deepEqual(await page.evaluate(() => window.model.approvals.decisions), [
+    ['apr-sudo', 'deny'],
+  ]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a time-limited request shows before an extension request, even one already showing, which comes back after it', async (t) => {
+  const page = await open(t, 'none');
+  await raise(page, extension());
+  await ask(page);
+  await raise(page, {
+    id: 'apr-guest',
+    kind: 'guest-tool',
+    requester: { kind: 'guest', name: 'Robin', where: 'guest link' },
+    tool: 'read',
+    summary: 'read /workspace/notes.md',
+    expiresAt: Date.now() + 300000,
+    always: false,
+  });
+  await page.until(() => window.approvals().querySelector('dialog')?.dataset.kind === 'guest-tool');
+  assert.equal(
+    await page.evaluate(() => window.approvals().querySelector('[data-more]')?.textContent),
+    '1 more request is waiting.'
+  );
+  await clickApproval(page, 'deny');
+  await ask(page);
+  assert.equal(await page.evaluate(() => window.card().kind), 'extension');
+  assert.deepEqual(await page.evaluate(() => window.model.approvals.decisions), [
+    ['apr-guest', 'deny'],
+  ]);
   assert.deepEqual(page.errors, []);
 });
 
@@ -465,7 +532,7 @@ test('in the Approvals panel an open extension row shows the disclosure before A
     badge: 'Open',
     actions: [
       ['deny', 'Deny', false],
-      ['once', 'Allow once', false],
+      ['once', 'Allow this version', false],
     ],
   });
   assert.ok(row.order[0] >= 0 && row.order[0] < row.order[1] && row.order[1] < row.order[2]);
@@ -506,7 +573,7 @@ test('in the Approvals panel a masked row can only be denied, and a hash replace
       unavailable,
       [
         ['deny', 'Deny', false],
-        ['once', 'Allow once', true],
+        ['once', 'Allow this version', true],
       ],
     ]
   );
@@ -558,10 +625,7 @@ test('in the Approvals panel a masked row can only be denied, and a hash replace
     [id, 'once'],
   ]);
   await filter(page, 'decided');
-  await page.until(
-    (id) => window.inRow(id, '[data-badge]')?.textContent.trim() === 'Allowed once',
-    id
-  );
+  await page.until((id) => window.inRow(id, '[data-badge]')?.textContent.trim() === 'Allowed', id);
   assert.deepEqual(page.errors, []);
 });
 
