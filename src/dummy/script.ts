@@ -495,6 +495,25 @@ function ask(): Step[] {
   ];
 }
 
+const ttlCard = `<div class="sprinkle-action-card">
+  <div class="sprinkle-action-card__header">Cache TTL</div>
+  <div class="sprinkle-action-card__body">How long should forecasts stay cached?</div>
+  <div class="sprinkle-action-card__actions">
+    <button class="sprinkle-btn sprinkle-btn--secondary" data-ttl="5" onclick="slicc.lick({ action: 'ttl', data: { minutes: 5 } })">5 minutes</button>
+    <button class="sprinkle-btn sprinkle-btn--primary" data-ttl="30" onclick="slicc.lick({ action: 'ttl', data: { minutes: 30 } })">30 minutes</button>
+  </div>
+</div>`;
+
+function dip(): Step[] {
+  return [
+    { type: 'thinking', text: 'A card is quicker than a question here.' },
+    {
+      type: 'text',
+      text: `Pick a TTL for the forecast cache:\n\n\`\`\`shtml\n${ttlCard}\n\`\`\`\n`,
+    },
+  ];
+}
+
 function look(attachments: readonly Attachment[]): Step[] {
   const names = attachments.map((attachment) => attachment.name).join(', ');
   const images = attachments.filter((attachment) => attachment.kind === 'image').length;
@@ -537,6 +556,7 @@ export function script(
   if (/\bforbidden\b/.test(text)) return { steps: filtered(), suggestion };
   if (/\breplay\b/.test(text)) return { steps: replay(), suggestion };
   if (/\bleaky\b/.test(text)) return { steps: leaky(), suggestion };
+  if (/\bdips?\b/.test(text)) return { steps: dip(), suggestion };
   if (/\b(ask|choose|decide)\b/.test(text)) return { steps: ask(), suggestion };
   if (/\b(debug|investigate)\b/.test(text)) return { steps: investigate(), suggestion };
   if (/\b(search|grep)\b/.test(text)) return { steps: search(), suggestion };

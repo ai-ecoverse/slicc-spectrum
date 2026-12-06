@@ -11,7 +11,7 @@ import type {
   RootContent,
   Table,
 } from 'mdast';
-import { fromMarkdown, type Options } from 'mdast-util-from-markdown';
+import { type CompileContext, fromMarkdown, type Options } from 'mdast-util-from-markdown';
 import { gfmAutolinkLiteralFromMarkdown } from 'mdast-util-gfm-autolink-literal';
 import { gfmStrikethroughFromMarkdown } from 'mdast-util-gfm-strikethrough';
 import { gfmTableFromMarkdown } from 'mdast-util-gfm-table';
@@ -25,21 +25,28 @@ import { highlight } from './highlight.ts';
 type Output = TemplateResult | string | typeof nothing;
 type Definitions = Map<string, Definition>;
 
+export type DipRender = (source: string, index: number) => TemplateResult;
+
 interface Context {
   definitions: Definitions;
   strict: boolean;
   level: number | null;
   streaming: boolean;
+  dip?: DipRender;
+  dips: Map<Nodes, number>;
+  holders: Set<RootContent>;
 }
 
 export interface MarkdownOptions {
   strict?: boolean;
   level?: number;
   streaming?: boolean;
+  dip?: DipRender;
 }
 
 interface Parsed {
   text: string;
+  whole: boolean;
   blocks: RootContent[];
   starts: number[];
   keep: number;
@@ -58,34 +65,25 @@ const options: Options = {
     gfmStrikethroughFromMarkdown(),
     gfmTableFromMarkdown(),
     gfmTaskListItemFromMarkdown(),
+    { enter: { codeFencedFence: fence } },
   ],
 };
 
-const empty: Parsed = { text: '', blocks: [], starts: [], keep: 0, definitions: new Map() };
+const empty: Parsed = {
+  text: '',
+  whole: true,
+  blocks: [],
+  starts: [],
+  keep: 0,
+  definitions: new Map(),
+};
 const cache = new Map<string, Parsed>();
 const streams: Parsed[] = [];
 const rendered = new Map<string, WeakMap<RootContent, Output>>();
 const closed = new WeakSet<Nodes>();
-const opening = /^[\s>]*(`{3,}|~{3,})/;
-const closing = /^[\s>]*(`{3,}|~{3,})[ \t]*$/;
 
-function sealed(source: string): boolean {
-  const lines = source.split('\n');
-  const open = lines[0]!.match(opening)![1]!;
-  const end = lines.length > 1 ? lines.at(-1)!.match(closing)?.[1] : undefined;
-  return !!end && end[0] === open[0] && end.length >= open.length;
-}
-
-function seal(nodes: Nodes[], source: string): void {
-  for (const node of nodes) {
-    if (
-      node.type === 'code' &&
-      node.lang &&
-      sealed(source.slice(node.position!.start.offset, node.position!.end.offset))
-    )
-      closed.add(node);
-    if ('children' in node) seal(node.children, source);
-  }
+function fence(this: CompileContext): void {
+  if (this.data.flowCodeInside) closed.add(this.stack.at(-2) as Nodes);
 }
 
 function collect(nodes: Nodes[], found: Definitions): Definitions {
@@ -96,30 +94,36 @@ function collect(nodes: Nodes[], found: Definitions): Definitions {
   return found;
 }
 
-function blankBefore(text: string, start: number): boolean {
-  return !text.slice(text.lastIndexOf('\n', start - 2) + 1, start - 1).trim();
+function lineStart(text: string, at: number): number {
+  let index = at;
+  while (index >= 0 && text[index] !== '\n' && text[index] !== '\r') index--;
+  return index + 1;
 }
 
-function parse(text: string): Parsed {
+function blankBefore(text: string, start: number): boolean {
+  const end = text.slice(start - 2, start) === '\r\n' ? start - 2 : start - 1;
+  return !text.slice(lineStart(text, end - 1), end).trim();
+}
+
+function parse(text: string, whole = false): Parsed {
   const hit = cache.get(text);
-  if (hit) return hit;
+  if (hit && (hit.whole || !whole)) return hit;
   const base =
-    (text.includes(']:') ? undefined : streams.find((entry) => text.startsWith(entry.text))) ??
-    empty;
+    (whole || text.includes(']:')
+      ? undefined
+      : streams.find((entry) => text.startsWith(entry.text))) ?? empty;
   const tail = base.starts[base.keep] ?? 0;
   const tree = fromMarkdown(text.slice(tail), options);
-  seal(tree.children, text.slice(tail));
   const blocks = [...base.blocks.slice(0, base.keep), ...tree.children];
   const starts = [
     ...base.starts.slice(0, base.keep),
-    ...tree.children.map(
-      (node) => text.lastIndexOf('\n', tail + node.position!.start.offset! - 1) + 1
-    ),
+    ...tree.children.map((node) => lineStart(text, tail + node.position!.start.offset! - 1)),
   ];
   let keep = Math.max(blocks.length - 1, 0);
   while (keep > 0 && !blankBefore(text, starts[keep]!)) keep--;
   const parsed: Parsed = {
     text,
+    whole: tail === 0,
     blocks,
     starts,
     keep,
@@ -242,8 +246,12 @@ function flow(node: RootContent, context: Context): Output {
       return paragraph(node, context, false, nothing);
     case 'heading':
       return html`<p class="heading" role="heading" aria-level=${Math.min(context.level === null ? node.depth + 2 : context.level + 1, 6)}>${inline(node, context)}</p>`;
-    case 'code':
-      return html`<pre class="code" data-lang=${node.lang || nothing}><code>${node.lang && (!context.streaming || closed.has(node)) ? highlight(node.value, node.lang!) : node.value}</code></pre>`;
+    case 'code': {
+      const index = context.dips.get(node);
+      if (index !== undefined && closed.has(node)) return context.dip!(node.value, index);
+      const sealed = !context.streaming || closed.has(node);
+      return html`<pre class="code" data-lang=${node.lang || nothing}><code>${node.lang && sealed ? highlight(node.value, node.lang!) : node.value}</code></pre>`;
+    }
     case 'list':
       return list(node, context);
     case 'table':
@@ -262,6 +270,7 @@ function flow(node: RootContent, context: Context): Output {
 }
 
 function block(node: RootContent, context: Context): Output {
+  if (context.holders.has(node)) return flow(node, context);
   const key = `${context.strict}:${context.level}:${context.streaming}`;
   const cache = rendered.get(key) ?? new WeakMap<RootContent, Output>();
   rendered.set(key, cache);
@@ -273,13 +282,31 @@ function block(node: RootContent, context: Context): Output {
   return output;
 }
 
+function shtml(node: Nodes, found: Map<Nodes, number>): boolean {
+  if (node.type === 'code' && node.lang === 'shtml') {
+    found.set(node, found.size);
+    return true;
+  }
+  return 'children' in node && node.children.map((child) => shtml(child, found)).includes(true);
+}
+
+export function dipCount(text: string, whole = true): number {
+  const found = new Map<Nodes, number>();
+  for (const node of parse(text, whole).blocks) shtml(node, found);
+  return found.size;
+}
+
 export function markdown(text: string, options: MarkdownOptions = {}): TemplateResult {
-  const { blocks, definitions } = parse(text);
-  const context = {
+  const { blocks, definitions } = parse(text, !!options.dip && options.streaming !== true);
+  const dips = new Map<Nodes, number>();
+  const context: Context = {
     definitions,
     strict: options.strict === true,
     level: options.level ?? null,
     streaming: options.streaming === true,
+    dip: options.dip,
+    dips,
+    holders: new Set(options.dip ? blocks.filter((node) => shtml(node, dips)) : []),
   };
   return html`${blocks.map((node) => block(node, context))}`;
 }

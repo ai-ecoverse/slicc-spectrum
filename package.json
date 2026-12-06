@@ -38,10 +38,12 @@
       "types": "./dist/types/kernel.d.ts",
       "default": "./dist/slicc-kernel-model.js"
     },
-    "./swc.css": "./dist/swc.css"
+    "./swc.css": "./dist/swc.css",
+    "./dip-fences.json": "./fixtures/dip-fences.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "fixtures"
   ],
   "scripts": {
     "prepare": "slicc-install-hooks",
