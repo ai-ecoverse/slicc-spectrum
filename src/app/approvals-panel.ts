@@ -20,17 +20,30 @@ import type {
   SudoApproval,
 } from '../model/types.ts';
 import {
+  allowable,
   alwaysLabel,
   answerable,
   approved,
+  canonical,
   captureLevels,
   captureLine,
-  extensionFound,
-  extensionLine,
+  type ExtensionView,
+  extensionCss,
+  extensionDecision,
+  extensionDetails,
+  extensionLabels,
+  extensionName,
+  extensionUnavailable,
+  extensionView,
+  identity,
   type Judged,
   leveled,
   levels,
   offersAlways,
+  offersOnce,
+  onceLabel,
+  placeable,
+  shortHash,
   stops,
   trayTitle,
   truncated,
@@ -107,7 +120,11 @@ export function elapsed(ms: number): string {
 
 export function stateLabel(record: ApprovalRecord): string {
   if (record.state === 'approved')
-    return record.answer === 'always' ? 'Always allowed' : 'Allowed once';
+    return record.answer === 'always'
+      ? 'Always allowed'
+      : record.approval.kind === 'extension'
+        ? extensionLabels.allowed
+        : 'Allowed once';
   if (record.state === 'rejected') return 'Denied';
   if (record.state === 'unanswered') return 'Timed out';
   if (record.state === 'withdrawn') return 'Withdrawn';
@@ -207,7 +224,6 @@ export function described(approval: Approval): { text: string; mono: boolean } {
   if (approval.kind === 'tray') return { text: trayTitle(approval), mono: false };
   if (approval.kind === 'click') return { text: approval.title, mono: false };
   if (approval.kind === 'capture') return { text: captureLine(approval), mono: false };
-  if (approval.kind === 'extension') return { text: extensionLine(approval), mono: false };
   if (approval.kind === 'guest-tool')
     return { text: approved(approval) || approval.tool, mono: true };
   return { text: approved(approval), mono: true };
@@ -219,8 +235,22 @@ function place(approval: Approval): string {
       .filter(Boolean)
       .join(' · ');
   if (approval.kind === 'secret') return `in ${approval.process.cwd}`;
-  if (approval.kind === 'extension') return `${extensionFound(approval)} · in ${approval.dir}`;
   return '';
+}
+
+function summarized(approval: Approval, mark: unknown): TemplateResult {
+  const { text, mono } = described(approval);
+  return mono
+    ? html`<pre class="command" data-command>${commandText(text)}${mark}</pre>`
+    : html`<p class="summary" data-summary>${commandText(text)}${mark}</p>`;
+}
+
+function packaged(view: ExtensionView, mark: unknown): TemplateResult {
+  if (!allowable(view))
+    return html`<p class="summary" data-summary data-unavailable>${extensionUnavailable}${mark}</p>`;
+  return html`<p class="summary" data-summary>${extensionName(view)}${mark}</p>
+    <details class="digest" data-integrity><summary>${shortHash(view.integrity)}</summary><code>${view.integrity}</code></details>
+    <span class="place" data-place>in <bdi data-dir>${commandText(canonical(view.dir) as string, false)}</bdi></span>`;
 }
 
 export class SliccApprovalsPanel extends ModelElement {
@@ -276,6 +306,7 @@ export class SliccApprovalsPanel extends ModelElement {
     dialogStyles,
     controlStyles,
     endCss,
+    extensionCss,
     css`
       :host {
         container: approvals / inline-size;
@@ -365,6 +396,20 @@ export class SliccApprovalsPanel extends ModelElement {
       }
       .summary {
         color: var(--swc-neutral-content-color-default);
+      }
+      .digest {
+        color: var(--swc-neutral-subdued-content-color-default);
+      }
+      .digest summary {
+        cursor: pointer;
+        inline-size: fit-content;
+      }
+      .digest code {
+        display: block;
+        margin-block-start: var(--swc-spacing-50);
+        font-family: var(--swc-code-font-family-stack);
+        color: var(--swc-neutral-content-color-default);
+        overflow-wrap: anywhere;
       }
       .note-line,
       .place,
@@ -503,7 +548,9 @@ export class SliccApprovalsPanel extends ModelElement {
   }
 
   records(): readonly ApprovalRecord[] {
-    return this.model?.approvals?.history?.() ?? [];
+    return (this.model?.approvals?.history?.() ?? []).filter((record) =>
+      placeable(record?.approval)
+    );
   }
 
   #record(id: string): ApprovalRecord | undefined {
@@ -553,17 +600,26 @@ export class SliccApprovalsPanel extends ModelElement {
 
   decide(id: string, decision: ApprovalDecision): Promise<void> {
     const port = this.model?.approvals;
-    const live = port?.list().find((approval) => approval.id === id);
+    const live = port?.list().find((approval) => approval?.id === id);
     if (!port?.decide || !live || !answerable(live, decision)) return Promise.resolve();
-    if (decision === 'always' && !offersAlways(live)) return Promise.resolve();
     const denies = decision === 'deny' || decision === 'stop';
+    if (live.kind === 'extension' && !denies && !this.#unchanged(live)) return Promise.resolve();
+    if (decision === 'always' && !offersAlways(live)) return Promise.resolve();
     if (!denies && !(this.#whole(live) && this.#arming.settled())) return Promise.resolve();
     const decide = port.decide.bind(port);
     return this.#act(id, decision, () => decide(id, decision));
   }
 
+  #unchanged(live: Approval): boolean {
+    if (placeable(live) && this.#seen.get(live.id) === identity(live)) return true;
+    this.#arming.arm();
+    this.requestUpdate();
+    return false;
+  }
+
   #whole(approval: Approval): boolean {
     if (truncated(approval)) return false;
+    if (approval.kind === 'extension' && !allowable(extensionView(approval))) return false;
     return !approved(approval) || this.#ends.has(approval.id);
   }
 
@@ -641,8 +697,13 @@ export class SliccApprovalsPanel extends ModelElement {
     }
     for (const { approval, state } of this.records()) {
       if (state !== 'pending') continue;
-      const key = JSON.stringify([approval.kind, approval.createdAt, approved(approval)]);
-      if (this.#seen.get(approval.id) !== key) this.#ends.forget(approval.id);
+      const extension = approval.kind === 'extension';
+      const key = extension
+        ? identity(approval)
+        : JSON.stringify([approval.kind, approval.createdAt, approved(approval)]);
+      const seen = this.#seen.get(approval.id);
+      if (seen !== key) this.#ends.forget(approval.id);
+      if (extension && seen !== undefined && seen !== key) this.#arming.arm();
       this.#seen.set(approval.id, key);
     }
   }
@@ -705,12 +766,14 @@ export class SliccApprovalsPanel extends ModelElement {
   #openActions(approval: Approval): TemplateResult | typeof nothing {
     if (!this.model?.approvals?.decide) return nothing;
     const click = approval.kind === 'click';
+    const extension = approval.kind === 'extension';
+    const view = extension ? extensionView(approval) : null;
     const once =
-      answerable(approval, 'once') && !truncated(approval)
-        ? this.#decision(approval, 'once', click ? approval.action : 'Allow once', 'accent')
+      offersOnce(approval) && !truncated(approval)
+        ? this.#decision(approval, 'once', onceLabel(approval), 'accent')
         : nothing;
-    const gate = this.#ends.hidden(approval.id) ? toScroll : '';
-    return html`${gate ? html`<p class="note-line" data-allow-hint>${gate}</p>` : nothing}<div class="actions">
+    const gate = !extension && this.#ends.hidden(approval.id) ? toScroll : '';
+    return html`${view && allowable(view) ? extensionDetails(view) : nothing}${view ? extensionDecision(view, 'note-line') : nothing}${gate ? html`<p class="note-line" data-allow-hint>${gate}</p>` : nothing}<div class="actions">
       ${this.#decision(approval, 'deny', click ? 'Cancel' : 'Deny', 'secondary')}
       ${stops(approval) ? this.#decision(approval, 'stop', 'Deny and stop', 'secondary') : nothing}
       ${offersAlways(approval) ? this.#decision(approval, 'always', alwaysLabel(approval), 'secondary') : nothing}
@@ -753,7 +816,6 @@ export class SliccApprovalsPanel extends ModelElement {
   #row(record: ApprovalRecord): TemplateResult {
     const { approval } = record;
     const { id } = approval;
-    const { text, mono } = described(approval);
     const where = place(approval);
     const level = levelOf(approval);
     const who = decided(record, this.now);
@@ -762,7 +824,7 @@ export class SliccApprovalsPanel extends ModelElement {
       record.state === 'pending' ? keyed(this.#seen.get(id) as string, end(id)) : nothing;
     return html`<li class="row" tabindex="-1" data-id=${id} data-kind=${approval.kind} data-state=${record.state} ?data-highlight=${this.highlight === id}>
       <div class="head"><span class="kind">${kindLabels[approval.kind]}</span><span class="who" data-requester>${commandText(asking(approval), false)}</span><span class="when">${since(approval.createdAt, this.now)}</span></div>
-      ${mono ? html`<pre class="command" data-command>${commandText(text)}${mark}</pre>` : html`<p class="summary" data-summary title=${approval.kind === 'extension' ? approval.integrity : nothing}>${commandText(text)}${mark}</p>`}
+      ${approval.kind === 'extension' ? packaged(extensionView(approval), mark) : summarized(approval, mark)}
       ${where ? html`<span class="place" data-place>${commandText(where, false)}</span>` : nothing}
       <div class="state">
         <swc-badge size="s" variant=${variants[record.state]} subtle data-badge>${stateLabel(record)}</swc-badge>

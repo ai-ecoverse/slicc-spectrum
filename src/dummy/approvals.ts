@@ -6,6 +6,7 @@ import type {
   ApprovalRecord,
   ApprovalsEvents,
   ApprovalsPort,
+  ExtensionApproval,
   PendingRequest,
   SecretApproval,
   SudoApproval,
@@ -58,6 +59,7 @@ export type ApprovalScenario =
   | 'click-remote'
   | 'capture'
   | 'extension'
+  | 'extension-masked'
   | 'stop'
   | 'history'
   | 'none';
@@ -384,7 +386,7 @@ function captureFixtures(scenario: ApprovalScenario, now: number): Approval[] {
 
 export const extensionDir = '/usr/local/share/pnpm/global/5/node_modules/pi-harbor-tides';
 
-export function extensionFixture(now = Date.now()): Approval {
+export function extensionFixture(now = Date.now()): ExtensionApproval {
   return {
     id: 'ext-harbor-tides',
     kind: 'extension',
@@ -405,9 +407,22 @@ export function extensionFixture(now = Date.now()): Approval {
   };
 }
 
+export function maskedExtension(now = Date.now()): ExtensionApproval {
+  return {
+    ...extensionFixture(now),
+    name: 'WAITING',
+    version: 'WAITING',
+    integrity: 'WAITING',
+    registers: 'WAITING',
+    dir: 'WAITING',
+    files: [],
+  };
+}
+
 export function approvalFixtures(scenario: ApprovalScenario, now = Date.now()): Approval[] {
   if (scenario.startsWith('click') || scenario === 'capture') return captureFixtures(scenario, now);
   if (scenario === 'extension') return [extensionFixture(now)];
+  if (scenario === 'extension-masked') return [maskedExtension(now)];
   return sudoFixtures(scenario, now);
 }
 
