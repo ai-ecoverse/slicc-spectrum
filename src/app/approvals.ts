@@ -12,6 +12,7 @@ import type {
   CaptureApproval,
   CaptureDetail,
   ClickApproval,
+  ExtensionApproval,
   GuestMessageApproval,
   GuestToolApproval,
   SecretApproval,
@@ -135,6 +136,198 @@ export function captureAlwaysHint(approval: CaptureApproval): string {
   return `Always allow lets ${approval.agentName ?? 'this cone'} ${acts} for ${approval.requester.name} without asking again.${picker}`;
 }
 
+export const extensionLabels = Object.freeze({
+  allow: 'Allow once',
+  allowed: 'Allowed once',
+  explain: 'A changed file or an upgrade asks again.',
+});
+
+export const extensionAsking = 'The agent wants to load this pi extension:';
+
+export const extensionAsked = 'The agent wants to load a pi extension.';
+
+export const extensionWarning = 'Its code runs inside the agent, with the agent’s access.';
+
+export const extensionUnavailable = 'Package details aren’t available.';
+
+export type ExtensionView = {
+  name: string;
+  version: string;
+  integrity: string;
+  registers: string;
+  dir: string;
+  files: readonly string[];
+  ok: boolean;
+};
+
+export type ExtensionFile = { path: string; outside: boolean };
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+const sane = (value: unknown): boolean => typeof value === 'number' && !Number.isNaN(value);
+
+export function placeable(approval: Approval | null | undefined): boolean {
+  if (typeof approval !== 'object' || approval === null) return false;
+  if (approval.kind !== 'extension') return true;
+  const { id, createdAt, expiresAt, requester } = approval;
+  return (
+    typeof id === 'string' &&
+    sane(createdAt) &&
+    sane(expiresAt) &&
+    typeof requester === 'object' &&
+    requester !== null &&
+    typeof requester.kind === 'string' &&
+    typeof requester.name === 'string' &&
+    (requester.where === undefined || typeof requester.where === 'string')
+  );
+}
+
+export function extensionView(approval: ExtensionApproval): ExtensionView {
+  const { name, version, integrity, registers, dir, files } = approval as unknown as Record<
+    string,
+    unknown
+  >;
+  const listed = Array.isArray(files) ? (files as unknown[]) : [];
+  const paths = listed.filter((file): file is string => typeof file === 'string');
+  return {
+    name: text(name),
+    version: text(version),
+    integrity: text(integrity),
+    registers: text(registers),
+    dir: text(dir),
+    files: paths,
+    ok:
+      [name, version, integrity, registers, dir].every((field) => typeof field === 'string') &&
+      Array.isArray(files) &&
+      paths.length === listed.length,
+  };
+}
+
+const absolute = (path: string): boolean => path.startsWith('/') && !path.includes('\0');
+
+export function canonical(path: string): string | null {
+  if (!absolute(path)) return null;
+  const parts: string[] = [];
+  for (const part of path.split('/')) {
+    if (part === '..') parts.pop();
+    else if (part && part !== '.') parts.push(part);
+  }
+  return `/${parts.join('/')}`;
+}
+
+export function allowable(view: ExtensionView): boolean {
+  return (
+    view.ok &&
+    /^[0-9a-f]{64}$/.test(view.integrity) &&
+    absolute(view.dir) &&
+    view.files.length > 0 &&
+    view.files.every(absolute)
+  );
+}
+
+export function extensionProblem(view: ExtensionView): string {
+  return view.ok
+    ? 'Package details aren’t available yet, so it can’t be allowed.'
+    : 'Package details are incomplete, so it can’t be allowed.';
+}
+
+export function shortHash(integrity: string): string {
+  return `sha256 ${integrity.slice(0, 12)}`;
+}
+
+export function extensionFile(view: ExtensionView, file: string): ExtensionFile {
+  const path = canonical(file);
+  const root = canonical(view.dir);
+  if (!path) return { path: file, outside: true };
+  if (!root) return { path, outside: false };
+  const prefix = root === '/' ? root : `${root}/`;
+  return path.startsWith(prefix) && path !== root
+    ? { path: path.slice(prefix.length), outside: false }
+    : { path, outside: true };
+}
+
+export function extensionName(view: ExtensionView): TemplateResult {
+  return html`<bdi data-package>${commandText(view.name, false)}</bdi>@<bdi data-version>${commandText(view.version, false)}</bdi>`;
+}
+
+export function extensionFound(view: ExtensionView): TemplateResult {
+  return html`Found by a quick scan of its code: <bdi>${commandText(view.registers, false)}</bdi>. It may register more.`;
+}
+
+export function extensionDetails(view: ExtensionView): TemplateResult {
+  const files = view.files.map((file) => extensionFile(view, file));
+  return html`<div class="details" data-details tabindex="0" role="group" aria-label="What it registers and loads">
+    <p class="found" data-registers>${extensionFound(view)}</p>
+    <p class="loads">${files.length === 1 ? 'It loads 1 file:' : `It loads ${files.length} files:`}</p>
+    <ul class="files" data-files>${files.map(({ path, outside }) => html`<li data-outside=${outside ? '' : nothing}><bdi>${commandText(path, false)}</bdi>${outside ? html` <span class="flag">outside the package</span>` : nothing}</li>`)}</ul>
+  </div>`;
+}
+
+export function extensionWarned(): TemplateResult {
+  return html`<div class="warned" data-extension-warning><swc-icon-alert-triangle size="s" aria-hidden="true"></swc-icon-alert-triangle><p>${extensionWarning} ${extensionLabels.explain}</p></div>`;
+}
+
+export function extensionDecision(view: ExtensionView, hint = 'hint'): TemplateResult {
+  return html`${extensionWarned()}${allowable(view) ? nothing : html`<p class=${hint} data-allow-hint>${extensionProblem(view)}</p>`}`;
+}
+
+function extensionRequest(view: ExtensionView): TemplateResult {
+  if (!allowable(view)) return html`<p id="asking">${extensionAsked}</p>`;
+  return html`<p id="asking">${extensionAsking}</p>
+    <dl class="identity" data-extension>
+      <dt>Package</dt><dd><bdi data-package>${commandText(view.name, false)}</bdi></dd>
+      <dt>Version</dt><dd><bdi data-version>${commandText(view.version, false)}</bdi></dd>
+      <dt>SHA-256</dt><dd><code data-integrity>${view.integrity}</code></dd>
+      <dt>Folder</dt><dd><bdi data-dir>${commandText(canonical(view.dir) as string, false)}</bdi></dd>
+    </dl>
+    ${extensionDetails(view)}`;
+}
+
+export const extensionCss = css`
+  .details {
+    max-block-size: min(10lh, 30dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    font-size: var(--swc-font-size-75);
+  }
+  .details:focus-visible {
+    outline: var(--swc-focus-indicator-thickness) solid var(--swc-focus-indicator-color);
+  }
+  .details p {
+    margin: 0;
+  }
+  .details .loads {
+    margin-block-start: var(--swc-spacing-100);
+  }
+  .details .files {
+    margin: var(--swc-spacing-50) 0 0;
+    padding-inline-start: var(--swc-spacing-400);
+  }
+  .details .flag {
+    color: var(--swc-negative-content-color-default);
+    font-weight: var(--swc-bold-font-weight);
+  }
+  .warned {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--swc-spacing-100);
+    padding: var(--swc-spacing-200) var(--swc-spacing-300);
+    border-radius: var(--swc-corner-radius-medium-default);
+    background: var(--swc-negative-subtle-background-color-default);
+    color: var(--swc-neutral-content-color-default);
+    overflow-wrap: anywhere;
+    --swc-icon-color: var(--swc-icon-color-negative);
+  }
+  .warned swc-icon-alert-triangle {
+    flex: none;
+    margin-block-start: 0.15em;
+  }
+  .warned p {
+    margin: 0;
+  }
+`;
+
 export function clickWhere(approval: ClickApproval): string {
   return approval.device
     ? `Click in seven’s tab on ${approval.device.name}.`
@@ -180,7 +373,8 @@ export function approved(approval: Approval): string {
     approval.kind === 'guest-message' ||
     approval.kind === 'tray' ||
     approval.kind === 'click' ||
-    approval.kind === 'capture'
+    approval.kind === 'capture' ||
+    approval.kind === 'extension'
   )
     return '';
   if (approval.summary.trim()) return approval.summary;
@@ -237,6 +431,7 @@ export function offersAlways(approval: Approval): boolean {
     approval.kind !== 'tray' &&
     approval.kind !== 'secret' &&
     approval.kind !== 'click' &&
+    approval.kind !== 'extension' &&
     approval.always &&
     (approval.kind !== 'sudo' || leveled(approval) !== null)
   );
@@ -273,7 +468,10 @@ function judged(approval: Judged): TemplateResult | typeof nothing {
 
 export function waiting(model: SliccModel | null, now: number): Approval[] {
   return [...(model?.approvals?.list() ?? [])]
-    .filter((approval) => approval.expiresAt > now && Object.hasOwn(titles, approval.kind))
+    .filter(
+      (approval) =>
+        placeable(approval) && approval.expiresAt > now && Object.hasOwn(titles, approval.kind)
+    )
     .sort((a, b) => a.createdAt - b.createdAt);
 }
 
@@ -313,6 +511,11 @@ const titles: Record<Approval['kind'], Record<'ask' | 'elsewhere' | 'expired', s
     elsewhere: 'Answered elsewhere',
     expired: 'Capture request timed out',
   },
+  extension: {
+    ask: 'Load a pi extension?',
+    elsewhere: 'Answered elsewhere',
+    expired: 'Extension request ended',
+  },
 };
 
 export const approvalKinds: readonly Approval['kind'][] = Object.freeze(
@@ -340,6 +543,10 @@ function extras(approval: Approval): unknown[] {
   if (approval.kind === 'click')
     return [approval.title, approval.body, approval.action, approval.here, approval.device ?? null];
   if (approval.kind === 'capture') return [approval.detail, approval.requester];
+  if (approval.kind === 'extension') {
+    const { kind, name, where } = approval.requester;
+    return [...Object.values(extensionView(approval)), kind, name, where ?? null];
+  }
   return [];
 }
 
@@ -376,7 +583,18 @@ export function answerable(approval: Approval, decision: ApprovalDecision): bool
   return approval.kind !== 'click' || approval.here;
 }
 
-function identity(approval: Approval): string {
+export function offersOnce(approval: Approval): boolean {
+  return (
+    answerable(approval, 'once') && (approval.kind !== 'extension' || extensionView(approval).ok)
+  );
+}
+
+export function onceLabel(approval: Approval): string {
+  if (approval.kind === 'click') return approval.action;
+  return approval.kind === 'extension' ? extensionLabels.allow : 'Allow once';
+}
+
+export function identity(approval: Approval): string {
   const extra = extras(approval);
   return JSON.stringify([approval.kind, approval.createdAt, approved(approval), ...extra]);
 }
@@ -448,6 +666,7 @@ export class SliccApprovals extends ModelElement {
     dialogStyles,
     controlStyles,
     endCss,
+    extensionCss,
     css`
       :host {
         display: contents;
@@ -490,6 +709,35 @@ export class SliccApprovals extends ModelElement {
         padding-inline-start: var(--swc-spacing-400);
         font-size: var(--swc-font-size-75);
         overflow-wrap: anywhere;
+      }
+      .identity {
+        display: grid;
+        grid-template-columns: max-content minmax(0, 1fr);
+        gap: var(--swc-spacing-50) var(--swc-spacing-200);
+        margin: var(--swc-spacing-200) 0 0;
+        padding: var(--swc-spacing-200) var(--swc-spacing-300);
+        border: var(--swc-border-width-100) solid var(--swc-gray-300);
+        border-radius: var(--swc-corner-radius-medium-default);
+        max-block-size: min(8lh, 25dvh);
+        overflow: auto;
+        overscroll-behavior: contain;
+        overflow-wrap: anywhere;
+      }
+      .identity dt {
+        color: var(--swc-neutral-subdued-content-color-default);
+        font-size: var(--swc-font-size-75);
+      }
+      .identity dd {
+        margin: 0;
+        min-inline-size: 0;
+      }
+      .identity code {
+        font-family: var(--swc-code-font-family-stack);
+        font-size: var(--swc-font-size-75);
+      }
+      .details,
+      .warned {
+        margin-block-start: var(--swc-spacing-200);
       }
       .cwd,
       .verdict,
@@ -717,7 +965,9 @@ export class SliccApprovals extends ModelElement {
       (!denies(decision) && (!this.#arming.settled() || !this.#whole(approval)))
     )
       return;
-    const live = port.list().find(({ id }) => id === approval.id);
+    const live = port.list().find((item) => item?.id === id);
+    if (approval.kind === 'extension' && !denies(decision) && !this.#unchanged(approval, live))
+      return;
     if (decision === 'always' && !(live && offersAlways(live))) return;
     if (decision === 'stop' && !(live && stops(live))) return;
     this.busy = decision;
@@ -737,6 +987,15 @@ export class SliccApprovals extends ModelElement {
     }
   }
 
+  #unchanged(approval: Approval, live: Approval | undefined): boolean {
+    const shown = this.#keys.get(approval.id);
+    if (live && placeable(live) && identity(live) === shown && identity(approval) === shown)
+      return true;
+    this.#arming.arm();
+    this.requestUpdate();
+    return false;
+  }
+
   #current(): Approval[] {
     return this.model?.approvals?.decide
       ? waiting(this.model, this.now).filter(({ id }) => !this.#closed.has(id))
@@ -746,7 +1005,7 @@ export class SliccApprovals extends ModelElement {
   #track(): void {
     const keys = new Map<string, string>();
     for (const approval of this.model?.approvals?.list() ?? []) {
-      if (!Object.hasOwn(titles, approval.kind)) continue;
+      if (!placeable(approval) || !Object.hasOwn(titles, approval.kind)) continue;
       const { id } = approval;
       const key = identity(approval);
       keys.set(id, key);
@@ -778,7 +1037,7 @@ export class SliccApprovals extends ModelElement {
         this.#ended.get(showing.id) ??
         (showing.expiresAt <= this.now
           ? 'expired'
-          : showing.kind === 'secret'
+          : showing.kind === 'secret' || this.#broken(showing.id)
             ? 'withdrawn'
             : 'answered');
       if (reason !== 'withdrawn') this.gone = { approval: showing, reason: gone(reason) };
@@ -789,6 +1048,12 @@ export class SliccApprovals extends ModelElement {
     this.frameError = null;
     this.#showing = next;
     this.#arming.arm();
+  }
+
+  #broken(id: string): boolean {
+    return (this.model?.approvals?.list() ?? []).some(
+      (item) => item?.id === id && !placeable(item)
+    );
   }
 
   #settle(): void {
@@ -814,7 +1079,7 @@ export class SliccApprovals extends ModelElement {
   protected updated(changed: PropertyValues): void {
     super.updated(changed);
     const all = this.model?.approvals?.list() ?? [];
-    this.#tick(this.isConnected && all.length > 0);
+    this.#tick(this.isConnected && all.some((approval) => approval?.kind !== 'extension'));
     this.#ends.observe();
     const dialog = this.renderRoot.querySelector('dialog');
     this.#moves.sync(dialog?.querySelectorAll('sp-alert-dialog, [slot=button]') ?? []);
@@ -927,6 +1192,7 @@ export class SliccApprovals extends ModelElement {
 
   #whole(approval: Approval): boolean {
     if (truncated(approval)) return false;
+    if (approval.kind === 'extension' && !allowable(extensionView(approval))) return false;
     return !approved(approval) || this.#ends.has(approval.id);
   }
 
@@ -951,6 +1217,7 @@ export class SliccApprovals extends ModelElement {
     if (approval.kind === 'capture')
       return html`<p id="asking">${commandText(captureAsking(approval), false)}</p>
         <div class="guest" data-capture>${commandText(captureLine(approval), false)}</div>`;
+    if (approval.kind === 'extension') return extensionRequest(extensionView(approval));
     if (approval.kind === 'sudo')
       return html`<p id="asking">${commandText(asking(approval), false)}:</p>
         ${this.#command(approval, pending)}`;
@@ -970,7 +1237,12 @@ export class SliccApprovals extends ModelElement {
   }
 
   #notes(approval: Approval, gate: string, always: boolean): TemplateResult | typeof nothing {
-    if (approval.kind === 'tray' || approval.kind === 'secret' || approval.kind === 'click')
+    if (
+      approval.kind === 'tray' ||
+      approval.kind === 'secret' ||
+      approval.kind === 'click' ||
+      approval.kind === 'extension'
+    )
       return nothing;
     const note = verdictNote(approval);
     return html`<div class="notes" data-notes><div class="judge" aria-live="polite">${judged(approval)}${note ? html`<p class="hint" data-verdict-note>${note}</p>` : nothing}</div>${gate ? html`<p class="hint" data-allow-hint>${gate}</p>` : nothing}${always ? html`<p class="hint" data-always-hint>${hintOf(approval)}</p>` : nothing}</div>`;
@@ -983,7 +1255,7 @@ export class SliccApprovals extends ModelElement {
     return html`${this.#button(approval, 'deny', click ? 'Cancel' : 'Deny', 'secondary')}
       ${stops(approval) ? html`${this.#button(approval, 'stop', 'Deny and stop', 'secondary')}${this.wrapped ? html`<span slot="button" class="break" aria-hidden="true"></span>` : nothing}` : nothing}
       ${always ? this.#button(approval, 'always', alwaysLabel(approval), 'secondary') : stops(approval) && awaitsAlways(approval) ? html`<swc-button slot="button" class="room" variant="secondary" fill-style="outline" aria-hidden="true" inert>${alwaysLabel(approval)}</swc-button>` : nothing}
-      ${answerable(approval, 'once') ? this.#button(approval, 'once', click ? approval.action : 'Allow once', 'accent') : nothing}`;
+      ${offersOnce(approval) ? this.#button(approval, 'once', onceLabel(approval), 'accent') : nothing}`;
   }
 
   #goneDialog(approval: Approval, reason: 'elsewhere' | 'expired'): unknown {
@@ -994,12 +1266,18 @@ export class SliccApprovals extends ModelElement {
       html`<sp-alert-dialog variant="information" data-approval-kind=${approval.kind}>
           <h2 id="title" slot="heading">${titles[approval.kind][reason]}</h2>
           ${this.#request(approval)}
-          ${reason === 'expired' ? html`<p class="timer" data-timer>${approval.kind === 'click' ? 'Cancelled because nobody clicked in time.' : 'Denied because nobody answered in time.'}</p>` : nothing}
+          ${reason === 'expired' && approval.kind !== 'extension' ? html`<p class="timer" data-timer>${approval.kind === 'click' ? 'Cancelled because nobody clicked in time.' : 'Denied because nobody answered in time.'}</p>` : nothing}
           ${later ? html`<p class="later" data-run-later>You can still run it from Approvals.</p>` : nothing}
           <swc-button slot="button" variant="secondary" fill-style="outline" data-action="close" @click=${() => this.close()}>Close</swc-button>
           ${later ? html`<swc-button slot="button" variant="accent" data-action="open-approvals" @click=${() => this.#later(approval)}>Open Approvals</swc-button>` : nothing}
         </sp-alert-dialog>`
     );
+  }
+
+  #deadline(approval: Approval): TemplateResult {
+    if (approval.kind === 'extension')
+      return html`<p class="timer" data-waits>It waits until you answer.</p>`;
+    return html`<p class="timer" data-timer>${approval.kind === 'click' ? 'Cancelled' : 'Denied'} automatically in ${countdown(approval.expiresAt - this.now)}.</p>`;
   }
 
   render(): unknown {
@@ -1020,8 +1298,9 @@ export class SliccApprovals extends ModelElement {
           ${approval.kind === 'sudo' && approval.cwd ? html`<p class="cwd">In ${commandText(approval.cwd, false)}</p>` : nothing}
           ${this.#notes(approval, gate, always)}
           ${approval.kind === 'secret' && !failure ? this.#frame(approval) : nothing}
-          ${failure ? html`<p class="problem" role="alert" data-error><swc-icon-alert-triangle size="s" aria-hidden="true"></swc-icon-alert-triangle><span>${failure}</span></p>` : html`<p class="timer" data-timer>${approval.kind === 'click' ? 'Cancelled' : 'Denied'} automatically in ${countdown(approval.expiresAt - this.now)}.</p>`}
+          ${failure ? html`<p class="problem" role="alert" data-error><swc-icon-alert-triangle size="s" aria-hidden="true"></swc-icon-alert-triangle><span>${failure}</span></p>` : this.#deadline(approval)}
           <p class="more" data-more=${rest.length ? '' : nothing}>${rest.length === 1 ? '1 more request is waiting.' : rest.length ? `${rest.length} more requests are waiting.` : ''}</p>
+          ${approval.kind === 'extension' && !failure ? extensionDecision(extensionView(approval)) : nothing}
           ${this.#actions(approval, !!failure, always)}
         </sp-alert-dialog>`
     );
