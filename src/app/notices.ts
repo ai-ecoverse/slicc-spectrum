@@ -11,6 +11,8 @@ import {
   captureWaiting,
   clickWhere,
   deadline,
+  extensionFound,
+  extensionLine,
   guestWaiting,
   secretWaiting,
   sudo,
@@ -242,6 +244,16 @@ export class SliccNotices extends ModelElement {
           <p>${commandText(captureWaiting(approval), false)}</p>
           <p>${commandText(captureLine(approval), false)}</p>
           <p>Denied automatically at ${deadline(approval.expiresAt)}.</p>
+        </div>
+      </div>`;
+    if (approval.kind === 'extension')
+      return html`<div class="notice" role="status" data-approval-notice=${approval.id} data-approval-kind="extension" data-tone="warning">
+        <swc-icon-alert-triangle></swc-icon-alert-triangle>
+        <div class="text">
+          <span class="title">Waiting for approval of a pi extension</span>
+          <p>${commandText(extensionLine(approval), false)}</p>
+          <p>${commandText(extensionFound(approval), false)}</p>
+          <p>It waits for the owner's answer.</p>
         </div>
       </div>`;
     if (approval.kind !== 'sudo')

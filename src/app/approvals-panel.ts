@@ -25,6 +25,8 @@ import {
   approved,
   captureLevels,
   captureLine,
+  extensionFound,
+  extensionLine,
   type Judged,
   leveled,
   levels,
@@ -67,6 +69,7 @@ export const kindLabels: Record<Approval['kind'], string> = {
   secret: 'Secret',
   click: 'Click',
   capture: 'Capture',
+  extension: 'Extension',
 };
 
 const empty: Record<ApprovalFilter, string> = {
@@ -204,6 +207,7 @@ export function described(approval: Approval): { text: string; mono: boolean } {
   if (approval.kind === 'tray') return { text: trayTitle(approval), mono: false };
   if (approval.kind === 'click') return { text: approval.title, mono: false };
   if (approval.kind === 'capture') return { text: captureLine(approval), mono: false };
+  if (approval.kind === 'extension') return { text: extensionLine(approval), mono: false };
   if (approval.kind === 'guest-tool')
     return { text: approved(approval) || approval.tool, mono: true };
   return { text: approved(approval), mono: true };
@@ -215,6 +219,7 @@ function place(approval: Approval): string {
       .filter(Boolean)
       .join(' · ');
   if (approval.kind === 'secret') return `in ${approval.process.cwd}`;
+  if (approval.kind === 'extension') return `${extensionFound(approval)} · in ${approval.dir}`;
   return '';
 }
 
@@ -757,7 +762,7 @@ export class SliccApprovalsPanel extends ModelElement {
       record.state === 'pending' ? keyed(this.#seen.get(id) as string, end(id)) : nothing;
     return html`<li class="row" tabindex="-1" data-id=${id} data-kind=${approval.kind} data-state=${record.state} ?data-highlight=${this.highlight === id}>
       <div class="head"><span class="kind">${kindLabels[approval.kind]}</span><span class="who" data-requester>${commandText(asking(approval), false)}</span><span class="when">${since(approval.createdAt, this.now)}</span></div>
-      ${mono ? html`<pre class="command" data-command>${commandText(text)}${mark}</pre>` : html`<p class="summary" data-summary>${commandText(text)}${mark}</p>`}
+      ${mono ? html`<pre class="command" data-command>${commandText(text)}${mark}</pre>` : html`<p class="summary" data-summary title=${approval.kind === 'extension' ? approval.integrity : nothing}>${commandText(text)}${mark}</p>`}
       ${where ? html`<span class="place" data-place>${commandText(where, false)}</span>` : nothing}
       <div class="state">
         <swc-badge size="s" variant=${variants[record.state]} subtle data-badge>${stateLabel(record)}</swc-badge>

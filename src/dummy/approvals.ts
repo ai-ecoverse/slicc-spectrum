@@ -57,6 +57,7 @@ export type ApprovalScenario =
   | 'click'
   | 'click-remote'
   | 'capture'
+  | 'extension'
   | 'stop'
   | 'history'
   | 'none';
@@ -381,8 +382,32 @@ function captureFixtures(scenario: ApprovalScenario, now: number): Approval[] {
   ];
 }
 
+export const extensionDir = '/usr/local/share/pnpm/global/5/node_modules/pi-harbor-tides';
+
+export function extensionFixture(now = Date.now()): Approval {
+  return {
+    id: 'ext-harbor-tides',
+    kind: 'extension',
+    requester: { kind: 'user', name: 'you' },
+    name: 'pi-harbor-tides',
+    version: '1.4.2',
+    integrity: '7c4e1a9b2d3f60587e9a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6a',
+    registers: 'tools tide_table, harbor_log; events tool_call; APIs exec',
+    dir: extensionDir,
+    files: [
+      `${extensionDir}/package.json`,
+      `${extensionDir}/index.js`,
+      `${extensionDir}/lib/tides.js`,
+    ],
+    createdAt: now,
+    expiresAt: 8.64e15,
+    always: false,
+  };
+}
+
 export function approvalFixtures(scenario: ApprovalScenario, now = Date.now()): Approval[] {
   if (scenario.startsWith('click') || scenario === 'capture') return captureFixtures(scenario, now);
+  if (scenario === 'extension') return [extensionFixture(now)];
   return sudoFixtures(scenario, now);
 }
 
