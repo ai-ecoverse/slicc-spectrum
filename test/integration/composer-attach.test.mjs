@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import { chooseAdd } from './add-menu.mjs';
 import { launch } from './chrome.mjs';
 
 const chrome = await launch();
@@ -20,11 +21,6 @@ async function openUi(t, params = {}) {
   await page.evaluate(() => {
     const composer = () => window.$('slicc-app', 'slicc-dock', 'slicc-chat', 'slicc-composer');
     window.composer = composer;
-    window.addButton = () =>
-      composer()
-        .shadowRoot.querySelector('swc-prompt-field')
-        .shadowRoot.querySelector('.swc-PromptField-upload');
-    window.addMenu = () => composer().shadowRoot.querySelector('swc-popover');
     window.popupValues = () => [...(composer().popup?.items ?? [])].map((item) => item.value);
     window.chips = () =>
       composer().attachments.map((attachment) => ({
@@ -38,19 +34,15 @@ async function openUi(t, params = {}) {
   return page;
 }
 
-async function openMenu(page) {
-  await page.evaluate(() => window.addButton().click());
-  await page.until(() => window.addMenu().open === true);
+async function attachFromSlicc(page) {
+  await chooseAdd(page, 'file');
+  await page.until(() => window.composer().popup?.kind === 'file');
 }
 
 test('Attach a file from SLICC lists a file written after subscribe', async (t) => {
   const page = await openUi(t);
   await page.evaluate(() => window.model.files.write('/aaa-late-attach.txt', 'late'));
-  await openMenu(page);
-  await page.evaluate(() =>
-    window.composer().shadowRoot.querySelector('sp-menu-item[value=file]').click()
-  );
-  await page.until(() => window.composer().popup?.kind === 'file');
+  await attachFromSlicc(page);
   await page.until(() => window.popupValues().includes('/aaa-late-attach.txt'));
   assert.ok((await page.evaluate(() => window.popupValues())).includes('/aaa-late-attach.txt'));
   assert.deepEqual(page.errors, []);
@@ -58,11 +50,7 @@ test('Attach a file from SLICC lists a file written after subscribe', async (t) 
 
 test('Attach a file from SLICC attaches a PNG as an image', async (t) => {
   const page = await openUi(t);
-  await openMenu(page);
-  await page.evaluate(() =>
-    window.composer().shadowRoot.querySelector('sp-menu-item[value=file]').click()
-  );
-  await page.until(() => window.composer().popup?.kind === 'file');
+  await attachFromSlicc(page);
   await page.evaluate(() =>
     window.composer().pick({
       value: '/workspace/harbor/static/radar.png',
@@ -104,11 +92,7 @@ test('the OS file picker keeps a PNG as an image', async (t) => {
 test('Attach a file from SLICC keeps UTF-8 in an extensionless dummy file as text', async (t) => {
   const page = await openUi(t);
   await page.evaluate(() => window.model.files.write('/tmp/note', 'é'));
-  await openMenu(page);
-  await page.evaluate(() =>
-    window.composer().shadowRoot.querySelector('sp-menu-item[value=file]').click()
-  );
-  await page.until(() => window.composer().popup?.kind === 'file');
+  await attachFromSlicc(page);
   await page.until(() => window.popupValues().includes('/tmp/note'));
   await page.evaluate(() =>
     window.composer().pick({
