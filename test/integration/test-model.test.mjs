@@ -21,6 +21,7 @@ test('the tests whose inputs are not test files always run, and each listed file
   const listed = always();
   for (const file of [
     'test/integration/gate.test.mjs',
+    'test/integration/review-browser.test.mjs',
     'test/integration/test-model.test.mjs',
     'test/integration/unit-tooling.test.mjs',
   ])
