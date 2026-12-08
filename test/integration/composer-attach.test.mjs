@@ -25,6 +25,32 @@ async function openUi(t, params = {}) {
         .shadowRoot.querySelector('swc-prompt-field')
         .shadowRoot.querySelector('.swc-PromptField-upload');
     window.addMenu = () => composer().shadowRoot.querySelector('swc-popover');
+    window.spot = (element) => {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      if (!width || !height) return null;
+      const x = left + width / 2;
+      const y = top + height / 2;
+      let hit = document.elementFromPoint(x, y);
+      while (hit?.shadowRoot) {
+        const inner = hit.shadowRoot.elementFromPoint(x, y);
+        if (!inner || inner === hit) break;
+        hit = inner;
+      }
+      for (let node = hit; node; node = node.parentNode ?? node.host)
+        if (node === element) return { x, y };
+      return null;
+    };
+    window.menuSpot = (value) => {
+      const menu = window.addMenu();
+      const item = composer().shadowRoot.querySelector(`sp-menu-item[value=${value}]`);
+      const surface = menu.shadowRoot.querySelector('.swc-Popover');
+      const shown =
+        menu.open &&
+        menu.hasAttribute('actual-placement') &&
+        surface.getAnimations({ subtree: true }).length === 0 &&
+        item.getAttribute('role') === 'menuitem';
+      return shown ? window.spot(item) : null;
+    };
     window.popupValues = () => [...(composer().popup?.items ?? [])].map((item) => item.value);
     window.chips = () =>
       composer().attachments.map((attachment) => ({
@@ -38,19 +64,22 @@ async function openUi(t, params = {}) {
   return page;
 }
 
-async function openMenu(page) {
-  await page.evaluate(() => window.addButton().click());
-  await page.until(() => window.addMenu().open === true);
+async function click(page, where) {
+  const { x, y } = await page.until(where);
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+}
+
+async function attachFromSlicc(page) {
+  await click(page, () => window.spot(window.addButton()));
+  await click(page, () => window.menuSpot('file'));
+  await page.until(() => window.composer().popup?.kind === 'file');
 }
 
 test('Attach a file from SLICC lists a file written after subscribe', async (t) => {
   const page = await openUi(t);
   await page.evaluate(() => window.model.files.write('/aaa-late-attach.txt', 'late'));
-  await openMenu(page);
-  await page.evaluate(() =>
-    window.composer().shadowRoot.querySelector('sp-menu-item[value=file]').click()
-  );
-  await page.until(() => window.composer().popup?.kind === 'file');
+  await attachFromSlicc(page);
   await page.until(() => window.popupValues().includes('/aaa-late-attach.txt'));
   assert.ok((await page.evaluate(() => window.popupValues())).includes('/aaa-late-attach.txt'));
   assert.deepEqual(page.errors, []);
@@ -58,11 +87,7 @@ test('Attach a file from SLICC lists a file written after subscribe', async (t) 
 
 test('Attach a file from SLICC attaches a PNG as an image', async (t) => {
   const page = await openUi(t);
-  await openMenu(page);
-  await page.evaluate(() =>
-    window.composer().shadowRoot.querySelector('sp-menu-item[value=file]').click()
-  );
-  await page.until(() => window.composer().popup?.kind === 'file');
+  await attachFromSlicc(page);
   await page.evaluate(() =>
     window.composer().pick({
       value: '/workspace/harbor/static/radar.png',
@@ -104,11 +129,7 @@ test('the OS file picker keeps a PNG as an image', async (t) => {
 test('Attach a file from SLICC keeps UTF-8 in an extensionless dummy file as text', async (t) => {
   const page = await openUi(t);
   await page.evaluate(() => window.model.files.write('/tmp/note', 'é'));
-  await openMenu(page);
-  await page.evaluate(() =>
-    window.composer().shadowRoot.querySelector('sp-menu-item[value=file]').click()
-  );
-  await page.until(() => window.composer().popup?.kind === 'file');
+  await attachFromSlicc(page);
   await page.until(() => window.popupValues().includes('/tmp/note'));
   await page.evaluate(() =>
     window.composer().pick({
