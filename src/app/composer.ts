@@ -683,12 +683,10 @@ export class SliccComposer extends ThemedElement {
         flex-direction: column;
         gap: var(--swc-spacing-100);
         padding: var(--swc-spacing-200) var(--swc-spacing-300) var(--swc-spacing-300);
-        border: var(--swc-border-width-100) solid light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.08));
-        border-radius: 24px;
+        border: var(--swc-border-width-100) solid var(--swc-gray-200);
+        border-radius: var(--swc-corner-radius-extra-large-default);
         background: var(--swc-background-layer-2-color);
-        box-shadow:
-          0 -3px 10px 1px light-dark(rgba(115, 40, 230, 0.05), rgba(150, 90, 255, 0.05)),
-          0 8px 32px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.3));
+        box-shadow: var(--swc-drop-shadow-elevated);
       }
       .dip-head {
         display: flex;

@@ -418,6 +418,40 @@ test('a streaming reply shows a composer or toolbar fence as its place, takes no
   assert.deepEqual(page.errors, []);
 });
 
+test('without dip on the sprinkles port, composer and toolbar fences stay code and the composer keeps its field', async (t) => {
+  const page = await open(t);
+  await page.evaluate(() => {
+    window.model.sprinkles.dip = undefined;
+    window.model.sprinkles.dipCall = undefined;
+    return true;
+  });
+  await page.evaluate(
+    (texts) => window.post('ask-n', texts),
+    [fence('shtml=composer', ask), fence('shtml=toolbar', tools())]
+  );
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      ask: !!window.composer('.dip-ask'),
+      field: window.composer('swc-prompt-field').hidden,
+      tools: window.tools(),
+      header: !!window.chatPart('header .tools'),
+      places: window.chatPart('[data-id="ask-n"]').querySelectorAll('.dip-place, slicc-dip').length,
+      code: [...window.chatPart('[data-id="ask-n"]').querySelectorAll('pre.code')].map(
+        (pre) => pre.dataset.lang
+      ),
+    })),
+    {
+      ask: false,
+      field: false,
+      tools: [],
+      header: false,
+      places: 0,
+      code: ['shtml=composer', 'shtml=toolbar'],
+    }
+  );
+  assert.deepEqual(page.errors, []);
+});
+
 test('a watch-only chat shows composer and toolbar dips inline and view only, and takes nothing over', async (t) => {
   const page = await open(t, { readonly: 'version' });
   await page.evaluate(

@@ -1583,7 +1583,11 @@ export class SliccChat extends ThemedElement {
     this.#handlers.seat = seat?.label;
     const messages = agent ? (this.model?.agent.messages(agent.id) ?? []) : [];
     this.#tail = messages.at(-1)?.id ?? '';
-    const asking = this.#places(agent, messages, !this.#handlers.readOnly);
+    const asking = this.#places(
+      agent,
+      messages,
+      !this.#handlers.readOnly && !!this.model?.sprinkles.dip
+    );
     const { items, asks } = dock(agent ? this.#items(messages, agent) : [], messages, seat);
     const keys = items.flatMap(([key]) => (key.startsWith('day:') ? [] : [key]));
     if (!this.behind) this.#mark = keys.at(-1) ?? '';
