@@ -36,6 +36,8 @@ import type {
 import { looksLikeText, mimeOf, nameProblem, valueProblem } from '../model/values.ts';
 import { chatModels, shared, speech, ThemedElement } from './base.ts';
 import { confirm } from './confirm.ts';
+import { dipTitle } from './dip.ts';
+import { askTitle, type PlacedDip, placeKey } from './dip-places.ts';
 import { deadline, mine, size } from './messages.ts';
 import {
   away,
@@ -557,6 +559,7 @@ export class SliccComposer extends ThemedElement {
     reattach: { state: true },
     recording: { state: true },
     agent: {},
+    dip: { attribute: false },
   };
   declare value: string;
   declare attachments: Attachment[];
@@ -573,6 +576,7 @@ export class SliccComposer extends ThemedElement {
   declare reattach: Kept[] | null;
   declare recording: CaptureKind | null;
   declare agent: string;
+  declare dip: PlacedDip | null;
   #drafts = new Map<string, Draft>();
   #waiting = new PageQueue(this);
   #history = -1;
@@ -612,6 +616,7 @@ export class SliccComposer extends ThemedElement {
     this.reattach = null;
     this.recording = null;
     this.agent = '';
+    this.dip = null;
   }
 
   static styles = [
@@ -669,6 +674,48 @@ export class SliccComposer extends ThemedElement {
       }
       swc-prompt-field {
         display: block;
+      }
+      swc-prompt-field[hidden] {
+        display: none;
+      }
+      .dip-ask {
+        display: flex;
+        flex-direction: column;
+        gap: var(--swc-spacing-100);
+        padding: var(--swc-spacing-200) var(--swc-spacing-300) var(--swc-spacing-300);
+        border: var(--swc-border-width-100) solid light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.08));
+        border-radius: 24px;
+        background: var(--swc-background-layer-2-color);
+        box-shadow:
+          0 -3px 10px 1px light-dark(rgba(115, 40, 230, 0.05), rgba(150, 90, 255, 0.05)),
+          0 8px 32px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.3));
+      }
+      .dip-head {
+        display: flex;
+        align-items: center;
+        gap: var(--swc-spacing-100);
+        min-block-size: var(--swc-component-height-100);
+        color: var(--swc-neutral-content-color-default);
+        font-size: var(--swc-font-size-100);
+        font-weight: var(--swc-bold-font-weight);
+      }
+      .dip-head slicc-lucide {
+        flex: none;
+        width: 16px;
+        height: 16px;
+        color: var(--swc-neutral-subdued-content-color-default);
+      }
+      .dip-title {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .dip-ask slicc-dip::part(frame) {
+        border: 0;
+        border-radius: 0;
+        background: transparent;
       }
       .queue {
         list-style: none;
@@ -927,6 +974,9 @@ export class SliccComposer extends ThemedElement {
       this.#switch(this.agent);
     }
     if (this.reattach && !this.value.trim()) this.reattach = null;
+    const shown = this.dip ? placeKey(this.dip) : '';
+    if (shown !== this.#shown) this.#refocus = this.matches(':focus-within');
+    this.#shown = shown;
     const edited = changed.has('value') || changed.has('attachments') || changed.has('reattach');
     if (edited && this.hasUpdated && !this.#agent && this.#starting())
       this.#waiting.draft = {
@@ -967,8 +1017,16 @@ export class SliccComposer extends ThemedElement {
       }, linger);
   }
 
+  #shown = '';
+  #refocus = false;
+
   protected updated(changed: Map<string, unknown>): void {
     this.#guard();
+    if (this.#refocus && !this.model?.seat) {
+      if (this.dip) this.renderRoot.querySelector<HTMLElement>('slicc-dip')?.focus();
+      else this.focus();
+    }
+    this.#refocus = false;
     if (changed.has('popup'))
       this.renderRoot
         .querySelector('.item[aria-selected="true"]')
@@ -2184,6 +2242,28 @@ export class SliccComposer extends ThemedElement {
       </div>`;
   }
 
+  #ask(dip: PlacedDip): TemplateResult {
+    const title = dipTitle(dip.source, askTitle);
+    return html`<section class="dip-ask" data-composer-dip=${placeKey(dip)} aria-label=${title} @keydown=${this.#askKey}>
+      <div class="dip-head">
+        <slicc-lucide name="message-square-text" aria-hidden="true"></slicc-lucide>
+        <span class="dip-title">${title}</span>
+        <swc-close-button size="s" data-action="dismiss-dip" accessible-label="Dismiss" @click=${this.#dismiss}></swc-close-button>
+      </div>
+      <slicc-dip surface="composer" .model=${this.model} agent=${dip.agentId} message=${dip.messageId} index=${dip.index} .source=${dip.source}></slicc-dip>
+    </section>`;
+  }
+
+  #askKey = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    this.#dismiss();
+  };
+
+  #dismiss = (): void => {
+    this.dispatchEvent(new CustomEvent('dip-dismiss', { bubbles: true, composed: true }));
+  };
+
   render(): TemplateResult {
     const seat = this.model?.seat;
     if (seat) return this.#guest(seat);
@@ -2202,6 +2282,7 @@ export class SliccComposer extends ThemedElement {
     );
     const missing = (this.reattach ?? []).filter((file) => !back.has(file.name));
     const crowded = this.#together();
+    const dip = this.dip;
     return html`<div class="column" @drop=${this.#mark}>
         <span id="keys" class="sr" aria-hidden="true">${this.#instructions(busy)}</span>
         ${this.#hold()}
@@ -2213,7 +2294,9 @@ export class SliccComposer extends ThemedElement {
             ? html`<p class="send-error" role="alert" data-send-error="together"><swc-icon-alert-triangle size="s" aria-hidden="true"></swc-icon-alert-triangle><span>${crowded}</span></p>`
             : nothing
         }
+        ${dip ? this.#ask(dip) : nothing}
         <swc-prompt-field
+          ?hidden=${!!dip}
           accessible-label="Message"
           loader=${this.#loader(busy)}
           upload-accessible-label="Add"
@@ -2241,7 +2324,7 @@ export class SliccComposer extends ThemedElement {
         >
           ${this.attachments.map((attachment) => this.#attachment(attachment))}
         </swc-prompt-field>
-        ${missing.length ? html`<p class="reattach" data-reattach><swc-action-button size="s" quiet data-action="reattach" @click=${() => this.renderRoot.querySelector<HTMLInputElement>('input[type=file]')?.click()}><swc-icon-attach slot="icon"></swc-icon-attach>${reattach(missing)}</swc-action-button></p>` : nothing}
+        ${missing.length && !dip ? html`<p class="reattach" data-reattach><swc-action-button size="s" quiet data-action="reattach" @click=${() => this.renderRoot.querySelector<HTMLInputElement>('input[type=file]')?.click()}><swc-icon-attach slot="icon"></swc-icon-attach>${reattach(missing)}</swc-action-button></p>` : nothing}
         <swc-popover placement="top-start" accessible-label="Add to the message" @keydown=${this.#menuKey} @swc-after-open=${() => this.renderRoot.querySelector<HTMLElement>('sp-menu')?.focus()}>
           <sp-menu label="Add to the message" @change=${this.#add}>
             <sp-menu-item value="upload">Upload from this computer</sp-menu-item>

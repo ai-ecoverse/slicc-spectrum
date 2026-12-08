@@ -7,6 +7,7 @@ import type { Agent, AgentPort, SliccModel, Sprinkle, UpdatesPort } from '../mod
 import { creatable, createCone } from './agents.ts';
 import { changesOf, type DocumentHold, holdDocument, shared, ThemedElement } from './base.ts';
 import { flushStarting } from './composer.ts';
+import { DipAway } from './dip-places.ts';
 import { Dips, dipType } from './dips.ts';
 import { followPage, terminalsAllowed, watchOnly } from './follow.ts';
 import { defaultFontBase, defaultVariableFont, installFonts } from './fonts.ts';
@@ -131,6 +132,7 @@ export class SliccApp extends ThemedElement {
   storage: Storage | null = globalThis.localStorage ?? null;
   layoutKey = 'slicc-ui.layout.v2';
   readonly dips = new Dips();
+  readonly dipAway = new DipAway();
   readonly terminalPanels = new TerminalPanels();
   readonly panels = new Panels({
     dock: () => this.dock,
@@ -647,6 +649,7 @@ export class SliccApp extends ThemedElement {
       () => this.screen
     );
     this.dips.load(this.storage);
+    this.dipAway.load(this.storage);
     const saved = this.#saved();
     const restored = this.#offered(saved, dock.factories) && dock.restore(saved);
     if (!restored) {

@@ -4,6 +4,7 @@ import type { DipRef, SliccModel, SprinklePort } from '../model/types.ts';
 import { type Color, ThemedElement } from './base.ts';
 import style from './dip-theme.css';
 import { onWatch, watchOnly } from './follow.ts';
+import type { DipSurface } from './markdown.ts';
 import { cgiRefusal, type FrameMessage, frameChrome, frameDocument } from './sprinkle.ts';
 
 export const dipNoFiles = "A dip can't read files.";
@@ -36,8 +37,8 @@ export function dipHeight(value: unknown): number | undefined {
   return Math.min(Math.max(Math.ceil(value), 0), dipMaxHeight);
 }
 
-export function dipTitle(source: string): string {
-  return source.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1].trim() || 'Dip';
+export function dipTitle(source: string, fallback = 'Dip'): string {
+  return source.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1].trim() || fallback;
 }
 
 export const dipActions = `<script>document.addEventListener('click', (event) => {
@@ -51,9 +52,20 @@ export const dipActions = `<script>document.addEventListener('click', (event) =>
   slicc.lick({ action: found.dataset.action, data });
 });</script>`;
 
-export function dipDocument(source: string): string {
-  if (/^\s*<(!doctype|html)\b/i.test(source)) return source + dipActions;
-  return `<!DOCTYPE html><html><head><meta charset="utf-8">${dipActions}</head><body class="sprinkle-inline">${source}</body></html>`;
+export const dipEscape = `<script>document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !event.defaultPrevented) parent.postMessage({ type: 'slicc-escape' }, '*');
+});</script>`;
+
+export const dipBodies: Record<DipSurface, string> = {
+  inline: 'sprinkle-inline',
+  composer: 'sprinkle-composer',
+  toolbar: 'sprinkle-menu',
+};
+
+export function dipDocument(source: string, surface: DipSurface = 'inline'): string {
+  const scripts = surface === 'inline' ? dipActions : dipActions + dipEscape;
+  if (/^\s*<(!doctype|html)\b/i.test(source)) return source + scripts;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8">${scripts}</head><body class="${dipBodies[surface]}">${source}</body></html>`;
 }
 
 export const dipRelay = `(() => {
@@ -102,6 +114,7 @@ export class SliccDip extends ThemedElement {
     agent: {},
     message: {},
     index: { type: Number },
+    surface: { reflect: true },
     source: { attribute: false },
     preview: { type: Boolean },
     readonly: { type: Boolean, reflect: true },
@@ -110,6 +123,7 @@ export class SliccDip extends ThemedElement {
   declare agent: string;
   declare message: string;
   declare index: number;
+  declare surface: DipSurface;
   declare source: string;
   declare preview: boolean;
   declare readonly: boolean;
@@ -120,6 +134,7 @@ export class SliccDip extends ThemedElement {
     this.agent = '';
     this.message = '';
     this.index = 0;
+    this.surface = 'inline';
     this.source = '';
     this.preview = false;
     this.readonly = false;
@@ -140,6 +155,12 @@ export class SliccDip extends ThemedElement {
       display: block;
       width: 100%;
       border: 0;
+    }
+    :host([surface='composer']) iframe {
+      max-height: min(50vh, 480px);
+    }
+    :host([surface='toolbar']) iframe {
+      max-height: min(60vh, 520px);
     }
     iframe:focus-visible {
       outline: var(--swc-focus-indicator-thickness) solid var(--swc-focus-indicator-color);
@@ -171,8 +192,9 @@ export class SliccDip extends ThemedElement {
     const data = (event.data ?? {}) as FrameMessage;
     const port = (this.model as SliccModel).sprinkles;
     if (data.type === 'slicc-lick') {
-      if (!this.#readOnly() && this.#gesture())
-        port.dip?.(this.#ref, { action: String(data.action), data: data.data });
+      if (!this.#readOnly() && this.#gesture()) this.#lick(port, String(data.action), data.data);
+    } else if (data.type === 'slicc-escape') {
+      if (this.surface !== 'inline') this.#tell('dip-escape', null);
     } else if (data.type === 'slicc-size') {
       const height = dipHeight(data.height);
       const key = this.#key();
@@ -188,6 +210,15 @@ export class SliccDip extends ThemedElement {
       );
     } else await this.#chrome(source, data);
   };
+
+  #lick(port: SprinklePort, action: string, data: unknown): void {
+    port.dip?.(this.#ref, { action, data });
+    this.#tell('dip-lick', { action, data });
+  }
+
+  #tell(type: string, detail: unknown): void {
+    this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
+  }
 
   #licked = Number.NEGATIVE_INFINITY;
 
@@ -285,10 +316,10 @@ export class SliccDip extends ThemedElement {
   #frame = { key: '', doc: '' };
 
   #document(state?: { value: unknown }): string {
-    const key = `${!!state}\n${this.source}`;
+    const key = `${!!state}\n${this.surface}\n${this.source}`;
     if (this.#frame.key !== key) {
       const doc = dipWrapper(
-        frameDocument(dipDocument(this.source), this.color, 'dip', state, style),
+        frameDocument(dipDocument(this.source, this.surface), this.color, 'dip', state, style),
         dipTitle(this.source),
         this.color
       );
@@ -298,20 +329,31 @@ export class SliccDip extends ThemedElement {
     return this.#frame.doc;
   }
 
+  #focusLater = false;
+
+  focus(): void {
+    const frame = this.shadowRoot?.querySelector('iframe');
+    if (frame) frame.focus();
+    else this.#focusLater = true;
+  }
+
   protected updated(changed: PropertyValues): void {
     super.updated(changed);
     const frame = this.renderRoot.querySelector('iframe');
     frame?.contentWindow?.postMessage({ type: 'slicc-theme', color: this.color }, '*');
+    if (!frame || !this.#focusLater) return;
+    this.#focusLater = false;
+    frame.focus();
   }
 
   render(): TemplateResult {
     const stateful = this.#stateful();
     const height = this.height || heights.get(this.#key()) || 120;
     if (stateful && !this.#held.ready)
-      return html`<div class="frame" style=${`height:${height}px`}></div>`;
+      return html`<div class="frame" part="frame" style=${`height:${height}px`}></div>`;
     const watch = this.#watch();
     const frame = html`<iframe title=${dipTitle(this.source)} sandbox="allow-scripts allow-forms" ?inert=${this.#readOnly()} style=${`color-scheme:${dipScheme(this.color)};height:${height}px;`} .srcdoc=${this.#document(stateful ? this.#held : undefined)}></iframe>`;
-    return html`<div class="frame">${keyed(this.#mounts, frame)}</div>
+    return html`<div class="frame" part="frame">${keyed(this.#mounts, frame)}</div>
       ${watch ? html`<div class="view-only" data-view-only>View only on this device</div>` : nothing}`;
   }
 }

@@ -1,5 +1,5 @@
 {
-  "about": "Each case is the text parts of one assistant reply, in order. count is the number of shtml fences (mdast code nodes whose lang is exactly shtml once the info string's character references and escapes are decoded, parsed with the options in src/app/markdown.ts) across the parts. dips are the closed ones, which go live once the reply is done: index is the 0-based fence order across the parts, source is the fence's content.",
+  "about": "Each case is the text parts of one assistant reply, in order. count is the number of shtml fences (mdast code nodes whose lang is exactly shtml, shtml=composer or shtml=toolbar once the info string's character references and escapes are decoded, parsed with the options in src/app/markdown.ts) across the parts. dips are the closed ones, which go live once the reply is done: index is the 0-based fence order across the parts, whatever their surface, surface is inline for shtml, composer for shtml=composer and toolbar for shtml=toolbar, and source is the fence's content.",
   "cases": [
     {
       "name": "a closed backtick fence",
@@ -8,6 +8,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<button>Go</button>"
         }
       ]
@@ -19,6 +20,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<button>Go</button>"
         }
       ]
@@ -30,6 +32,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<b>Tide</b>"
         }
       ]
@@ -41,6 +44,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": ""
         }
       ]
@@ -58,6 +62,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<b>a</b>"
         }
       ]
@@ -69,6 +74,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<b>a</b>"
         }
       ]
@@ -92,6 +98,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<b>a</b>"
         }
       ]
@@ -121,6 +128,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<b>a</b>"
         }
       ]
@@ -132,6 +140,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<b>a</b>"
         }
       ]
@@ -143,6 +152,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<p>one</p>\r<p>two</p>"
         }
       ]
@@ -154,6 +164,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<p>one</p>\r\n<p>two</p>"
         }
       ]
@@ -171,6 +182,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<b>a</b>"
         }
       ]
@@ -188,6 +200,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<b>a</b>"
         }
       ]
@@ -199,6 +212,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<b>a</b>"
         }
       ]
@@ -270,6 +284,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<b>a</b>"
         }
       ]
@@ -281,6 +296,7 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<b>a</b>"
         }
       ]
@@ -304,10 +320,12 @@
       "dips": [
         {
           "index": 0,
+          "surface": "inline",
           "source": "<b>a</b>"
         },
         {
           "index": 1,
+          "surface": "inline",
           "source": "<b>b</b>"
         }
       ]
@@ -319,6 +337,7 @@
       "dips": [
         {
           "index": 1,
+          "surface": "inline",
           "source": "<b>b</b>"
         }
       ]
@@ -327,6 +346,105 @@
       "name": "a fence in a table cell is not a fence",
       "parts": ["| a |\n| - |\n| ```shtml ``` |"],
       "count": 0,
+      "dips": []
+    },
+    {
+      "name": "a composer fence",
+      "parts": [
+        "Where should it go?\n\n```shtml=composer\n<button data-action=\"go\">Staging</button>\n```"
+      ],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "surface": "composer",
+          "source": "<button data-action=\"go\">Staging</button>"
+        }
+      ]
+    },
+    {
+      "name": "a toolbar fence",
+      "parts": ["~~~shtml=toolbar\n<title>Tools</title>\n~~~"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "surface": "toolbar",
+          "source": "<title>Tools</title>"
+        }
+      ]
+    },
+    {
+      "name": "inline, composer and toolbar fences share one index across the parts",
+      "parts": [
+        "```shtml\n<b>a</b>\n```\n\n```shtml=toolbar\n<b>b</b>\n```",
+        "```shtml=composer\n<b>c</b>\n```"
+      ],
+      "count": 3,
+      "dips": [
+        {
+          "index": 0,
+          "surface": "inline",
+          "source": "<b>a</b>"
+        },
+        {
+          "index": 1,
+          "surface": "toolbar",
+          "source": "<b>b</b>"
+        },
+        {
+          "index": 2,
+          "surface": "composer",
+          "source": "<b>c</b>"
+        }
+      ]
+    },
+    {
+      "name": "a surface with more words after it",
+      "parts": ["```shtml=composer ask\n<b>a</b>\n```"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "surface": "composer",
+          "source": "<b>a</b>"
+        }
+      ]
+    },
+    {
+      "name": "a character reference in the surface",
+      "parts": ["```shtml&#61;toolbar\n<b>a</b>\n```"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "surface": "toolbar",
+          "source": "<b>a</b>"
+        }
+      ]
+    },
+    {
+      "name": "an unknown surface is code and takes no index",
+      "parts": ["```shtml=sidebar\n<b>a</b>\n```\n\n```shtml\n<b>b</b>\n```"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "surface": "inline",
+          "source": "<b>b</b>"
+        }
+      ]
+    },
+    {
+      "name": "a surface in uppercase is code",
+      "parts": ["```shtml=Composer\n<b>a</b>\n```"],
+      "count": 0,
+      "dips": []
+    },
+    {
+      "name": "a composer fence left open",
+      "parts": ["```shtml=composer\n<b>a</b>"],
+      "count": 1,
       "dips": []
     }
   ]
