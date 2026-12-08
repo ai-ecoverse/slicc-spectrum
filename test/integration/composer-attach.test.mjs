@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import { chooseAdd } from './add-menu.mjs';
 import { launch } from './chrome.mjs';
 
 const chrome = await launch();
@@ -20,37 +21,6 @@ async function openUi(t, params = {}) {
   await page.evaluate(() => {
     const composer = () => window.$('slicc-app', 'slicc-dock', 'slicc-chat', 'slicc-composer');
     window.composer = composer;
-    window.addButton = () =>
-      composer()
-        .shadowRoot.querySelector('swc-prompt-field')
-        .shadowRoot.querySelector('.swc-PromptField-upload');
-    window.addMenu = () => composer().shadowRoot.querySelector('swc-popover');
-    window.spot = (element) => {
-      const { left, top, width, height } = element.getBoundingClientRect();
-      if (!width || !height) return null;
-      const x = left + width / 2;
-      const y = top + height / 2;
-      let hit = document.elementFromPoint(x, y);
-      while (hit?.shadowRoot) {
-        const inner = hit.shadowRoot.elementFromPoint(x, y);
-        if (!inner || inner === hit) break;
-        hit = inner;
-      }
-      for (let node = hit; node; node = node.parentNode ?? node.host)
-        if (node === element) return { x, y };
-      return null;
-    };
-    window.menuSpot = (value) => {
-      const menu = window.addMenu();
-      const item = composer().shadowRoot.querySelector(`sp-menu-item[value=${value}]`);
-      const surface = menu.shadowRoot.querySelector('.swc-Popover');
-      const shown =
-        menu.open &&
-        menu.hasAttribute('actual-placement') &&
-        surface.getAnimations({ subtree: true }).length === 0 &&
-        item.getAttribute('role') === 'menuitem';
-      return shown ? window.spot(item) : null;
-    };
     window.popupValues = () => [...(composer().popup?.items ?? [])].map((item) => item.value);
     window.chips = () =>
       composer().attachments.map((attachment) => ({
@@ -64,15 +34,8 @@ async function openUi(t, params = {}) {
   return page;
 }
 
-async function click(page, where) {
-  const { x, y } = await page.until(where);
-  for (const type of ['mousePressed', 'mouseReleased'])
-    await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-}
-
 async function attachFromSlicc(page) {
-  await click(page, () => window.spot(window.addButton()));
-  await click(page, () => window.menuSpot('file'));
+  await chooseAdd(page, 'file');
   await page.until(() => window.composer().popup?.kind === 'file');
 }
 

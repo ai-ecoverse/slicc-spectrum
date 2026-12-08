@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import { chooseAdd, openAddMenu } from './add-menu.mjs';
 import { launch } from './chrome.mjs';
 
 const chrome = await launch();
@@ -13,11 +14,6 @@ async function open(t, params = {}) {
   await page.evaluate(() => {
     const composer = () => window.$('slicc-app', 'slicc-dock', 'slicc-chat', 'slicc-composer');
     window.composer = composer;
-    window.addMenu = () => composer().shadowRoot.querySelector('swc-popover');
-    window.addButton = () =>
-      composer()
-        .shadowRoot.querySelector('swc-prompt-field')
-        .shadowRoot.querySelector('.swc-PromptField-upload');
     window.menuValues = () =>
       [...composer().shadowRoot.querySelectorAll('sp-menu-item')].map((item) =>
         item.getAttribute('value')
@@ -36,11 +32,6 @@ async function open(t, params = {}) {
       ].map((chip) => chip.dataset.id);
   });
   return page;
-}
-
-async function openMenu(page) {
-  await page.evaluate(() => window.addButton().click());
-  await page.until(() => window.addMenu().open === true);
 }
 
 async function clickLiveAct(page, id) {
@@ -90,10 +81,7 @@ async function watchStills(page) {
 
 test('without a capture port, screenshot with no browser tab shows an error chip', async (t) => {
   const page = await open(t, { browser: 'off', capture: 'off' });
-  await openMenu(page);
-  await page.evaluate(() =>
-    window.composer().shadowRoot.querySelector('sp-menu-item[value=screenshot]').click()
-  );
+  await chooseAdd(page, 'screenshot');
   await page.until(() => window.chips().some((chip) => chip.error));
   assert.deepEqual(await page.evaluate(() => window.chips()), [
     {
@@ -109,7 +97,7 @@ test('without a capture port, screenshot with no browser tab shows an error chip
 
 test('with capture on, the + menu offers record audio and video', async (t) => {
   const page = await open(t, { capture: 'on', live: 'off' });
-  await openMenu(page);
+  await openAddMenu(page);
   assert.deepEqual(
     await page.evaluate(() =>
       window.menuValues().filter((value) => value.startsWith('record') || value === 'screenshot')
@@ -121,7 +109,7 @@ test('with capture on, the + menu offers record audio and video', async (t) => {
 
 test('capture.kinds without video hides Record video', async (t) => {
   const page = await open(t, { capture: 'audio' });
-  await openMenu(page);
+  await openAddMenu(page);
   assert.deepEqual(
     await page.evaluate(() => window.menuValues().filter((value) => value.startsWith('record'))),
     ['record-audio']
@@ -131,10 +119,7 @@ test('capture.kinds without video hides Record video', async (t) => {
 
 test('Take a screenshot uses capture.still and attaches an image', async (t) => {
   const page = await open(t, { capture: 'on', live: 'off', browser: 'off' });
-  await openMenu(page);
-  await page.evaluate(() =>
-    window.composer().shadowRoot.querySelector('sp-menu-item[value=screenshot]').click()
-  );
+  await chooseAdd(page, 'screenshot');
   await page.until(() => window.chips().some((chip) => chip.kind === 'image' && !chip.error));
   assert.equal(await page.evaluate(() => window.composer().attachments[0].kind), 'image');
   assert.equal(await page.evaluate(() => window.composer().attachments[0].name), 'screenshot.png');
@@ -143,10 +128,7 @@ test('Take a screenshot uses capture.still and attaches an image', async (t) => 
 
 test('Record audio shows a live chip and attaches after Stop', async (t) => {
   const page = await open(t, { capture: 'on', live: 'off', switches: 'capture' });
-  await openMenu(page);
-  await page.evaluate(() =>
-    window.composer().shadowRoot.querySelector('sp-menu-item[value=record-audio]').click()
-  );
+  await chooseAdd(page, 'record-audio');
   await clickLiveAct(page, 'capture-audio');
   await page.until(() => window.composer().attachments.length === 1);
   assert.equal(await page.evaluate(() => window.composer().attachments[0].kind), 'file');
@@ -157,10 +139,7 @@ test('Record audio shows a live chip and attaches after Stop', async (t) => {
 
 test('a denied capture with switches on shows the port’s own reason', async (t) => {
   const page = await open(t, { capture: 'deny', switches: 'capture' });
-  await openMenu(page);
-  await page.evaluate(() =>
-    window.composer().shadowRoot.querySelector('sp-menu-item[value=screenshot]').click()
-  );
+  await chooseAdd(page, 'screenshot');
   await page.until(() => window.chips().some((chip) => chip.error));
   assert.deepEqual(await page.evaluate(() => window.chips()[0]), {
     kind: 'file',
@@ -175,10 +154,7 @@ test('a denied capture with switches on shows the port’s own reason', async (t
 test('screenshot with Screen switched off points to Settings', async (t) => {
   const page = await open(t, { capture: 'on', switches: 'capture' });
   await page.evaluate(() => window.model.switches.set('screen', false));
-  await openMenu(page);
-  await page.evaluate(() =>
-    window.composer().shadowRoot.querySelector('sp-menu-item[value=screenshot]').click()
-  );
+  await chooseAdd(page, 'screenshot');
   await page.until(() => window.chips().some((chip) => chip.error));
   assert.deepEqual(
     await page.evaluate(() => {
@@ -197,10 +173,7 @@ test('screenshot with Screen switched off points to Settings', async (t) => {
 test('record audio with Microphone switched off points to Settings', async (t) => {
   const page = await open(t, { capture: 'on', switches: 'capture' });
   await page.evaluate(() => window.model.switches.set('microphone', false));
-  await openMenu(page);
-  await page.evaluate(() =>
-    window.composer().shadowRoot.querySelector('sp-menu-item[value=record-audio]').click()
-  );
+  await chooseAdd(page, 'record-audio');
   await page.until(() => window.chips().some((chip) => chip.error));
   assert.deepEqual(
     await page.evaluate(() => {
@@ -220,10 +193,7 @@ test('cancelling Taking a photo attaches nothing', async (t) => {
   const page = await open(t, { capture: 'on', live: 'off', delay: '30' });
   await watchStills(page);
   await clickLiveActWhenShown(page, 'capture-still');
-  await openMenu(page);
-  await page.evaluate(() =>
-    window.composer().shadowRoot.querySelector('sp-menu-item[value=screenshot]').click()
-  );
+  await chooseAdd(page, 'screenshot');
   await page.until(() => window.stills.length === 1);
   await page.until(() => !window.liveChips().includes('capture-still'));
   assert.deepEqual(
@@ -248,10 +218,7 @@ test('text with an error chip sends the text only', async (t) => {
       return send(id, input);
     };
   });
-  await openMenu(page);
-  await page.evaluate(() =>
-    window.composer().shadowRoot.querySelector('sp-menu-item[value=screenshot]').click()
-  );
+  await chooseAdd(page, 'screenshot');
   await page.until(() => window.chips().some((chip) => chip.error));
   await page.evaluate(() => {
     window.composer().value = 'Keep the tide notes';
@@ -285,10 +252,7 @@ test('an error chip alone does not send', async (t) => {
       return send(id, input);
     };
   });
-  await openMenu(page);
-  await page.evaluate(() =>
-    window.composer().shadowRoot.querySelector('sp-menu-item[value=screenshot]').click()
-  );
+  await chooseAdd(page, 'screenshot');
   await page.until(() => window.chips().some((chip) => chip.error));
   await page.evaluate(() => window.composer().send());
   await new Promise((resolve) => setTimeout(resolve, 100));
