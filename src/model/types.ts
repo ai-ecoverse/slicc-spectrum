@@ -1564,6 +1564,12 @@ export type ErrorCause =
   | 'endpoint-protected'
   | 'endpoint-model'
   | 'mcp-body-framing'
+  | 'value-in-url'
+  | 'mcp-scope-uncertain'
+  | 'request-invalid'
+  | 'body-too-large'
+  | 'scrub-unavailable'
+  | 'vault-error'
   | 'changed';
 
 export interface VaultError {
@@ -1785,6 +1791,18 @@ export interface McpEntry extends AuditBase {
   method: string;
   path: string;
   exit: ExitName;
+  scrubOnly?: never;
+}
+
+export interface McpScrubEntry {
+  type: 'mcp';
+  seq: number;
+  id: string;
+  at: number;
+  uid: number;
+  tag: string | null;
+  server: string;
+  scrubOnly: true;
 }
 
 export interface RefreshEntry extends AuditBase {
@@ -1829,6 +1847,7 @@ export type AuditEntry =
   | InjectionEntry
   | SessionEntry
   | McpEntry
+  | McpScrubEntry
   | RevealEntry
   | AskRevealEntry
   | SealEntry
