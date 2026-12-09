@@ -422,6 +422,174 @@ test('rows read their state in words, and only rows that sign in offer Connect',
   assert.deepEqual(page.errors, []);
 });
 
+const pluginRow = (page, id) =>
+  page.evaluate((id) => {
+    const row = window.row(id);
+    return {
+      label: row.querySelector('swc-status-light').textContent.trim(),
+      identity: row.querySelector('.identity').textContent.trim(),
+      buttons: [...row.querySelectorAll('swc-button, swc-action-button')].map(
+        (button) => button.dataset.action
+      ),
+    };
+  }, id);
+
+test('an off plugin server reads Off with Turn on, which turns it on through connect(id) alone', async (t) => {
+  const page = await open(t, { mcp: 'states' });
+  await page.until(() => !!window.row('mcp:juniper'));
+  assert.deepEqual(await pluginRow(page, 'mcp:juniper'), {
+    label: 'Off',
+    identity: 'juniper.example · From the plugin tidewater',
+    buttons: ['enable-server'],
+  });
+  assert.equal(
+    await page.evaluate(() =>
+      window
+        .row('mcp:juniper')
+        .querySelector('[data-action=enable-server]')
+        .getAttribute('accessible-label')
+    ),
+    'Turn on juniper'
+  );
+  await page.evaluate(() => {
+    window.model.settings.connects.length = 0;
+    return true;
+  });
+  await click(page, '.account[data-id="mcp:juniper"] [data-action=enable-server]');
+  await page.until(() => window.account('mcp:juniper').state === 'needs-auth');
+  assert.deepEqual(await page.evaluate(() => window.model.settings.connects), [
+    { id: 'mcp:juniper', gesture: true },
+  ]);
+  assert.deepEqual(await pluginRow(page, 'mcp:juniper'), {
+    label: 'Needs sign-in',
+    identity: 'juniper.example · From the plugin tidewater',
+    buttons: ['connect'],
+  });
+  await click(page, '.account[data-id="mcp:juniper"] [data-action=connect]');
+  await page.until(() => window.account('mcp:juniper').status === 'connected');
+  await page.until(() => !!window.row('mcp:juniper').querySelector('[data-action=disconnect]'));
+  assert.deepEqual(await pluginRow(page, 'mcp:juniper'), {
+    label: 'Connected',
+    identity: 'juniper.example · From the plugin tidewater · Kept in the vault',
+    buttons: ['disconnect'],
+  });
+  await click(page, '.account[data-id="mcp:juniper"] [data-action=disconnect]');
+  await page.until(() => !!window.dialog()?.activeElement?.hasAttribute('data-cancel'));
+  await answer(page, true);
+  await page.until(() => !!window.row('mcp:juniper').querySelector('[data-action=enable-server]'));
+  assert.equal((await pluginRow(page, 'mcp:juniper')).label, 'Off');
+  assert.deepEqual(page.errors, []);
+});
+
+test('Turn on is pending while the call runs and never reads as signing in', async (t) => {
+  const page = await open(t, { mcp: 'states', delay: '40' });
+  await page.until(() => !!window.row('mcp:juniper'));
+  await click(page, '.account[data-id="mcp:juniper"] [data-action=enable-server]');
+  await page.until(() =>
+    window.row('mcp:juniper').querySelector('[data-action=enable-server]')?.hasAttribute('pending')
+  );
+  assert.equal((await pluginRow(page, 'mcp:juniper')).label, 'Off');
+  assert.equal(
+    await page.evaluate(() => window.$('slicc-app', 'slicc-dock', 'slicc-settings').busyReason),
+    null
+  );
+  await page.until(() => window.account('mcp:juniper').state === 'needs-auth');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a failed Turn on shows the agent’s message in the row and keeps Turn on', async (t) => {
+  const page = await open(t, { mcp: 'states' });
+  await page.until(() => !!window.row('mcp:juniper'));
+  await page.evaluate(() => {
+    window.model.settings.connect = async () => {
+      throw new Error('The plugin tidewater is not installed any more.');
+    };
+    return true;
+  });
+  await click(page, '.account[data-id="mcp:juniper"] [data-action=enable-server]');
+  await page.until(() => !!window.settingsPart('.failure[role=alert]'));
+  assert.equal(
+    await page.evaluate(() => window.settingsPart('.failure[role=alert]').textContent.trim()),
+    'The plugin tidewater is not installed any more.'
+  );
+  assert.deepEqual((await pluginRow(page, 'mcp:juniper')).buttons, ['enable-server']);
+  assert.deepEqual(page.errors, []);
+});
+
+test('plugin servers are read-only: no Remove, nothing to edit, and the origin on every row', async (t) => {
+  const page = await open(t, { mcp: 'states' });
+  await page.until(() => !!window.row('mcp:kelp'));
+  assert.deepEqual(await pluginRow(page, 'mcp:kelp'), {
+    label: 'Connected',
+    identity: 'kelp.example · From the plugin tidewater',
+    buttons: [],
+  });
+  assert.deepEqual(
+    await page.evaluate(() =>
+      ['mcp:juniper', 'mcp:kelp', 'mcp:atlas'].map((id) => ({
+        id,
+        remove: !!window.row(id).querySelector('[data-action=remove-server]'),
+        fields: window.row(id).querySelectorAll('input, textarea, sp-textfield, sp-picker').length,
+        origin: window.row(id).querySelector('[data-origin]')?.dataset.origin ?? null,
+      }))
+    ),
+    [
+      { id: 'mcp:juniper', remove: false, fields: 0, origin: 'plugin' },
+      { id: 'mcp:kelp', remove: false, fields: 0, origin: 'plugin' },
+      { id: 'mcp:atlas', remove: true, fields: 0, origin: null },
+    ]
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('Turn on ends where the other rows’ actions end, though it has no Remove beside it', async (t) => {
+  const page = await open(t, { mcp: 'states' });
+  await page.until(() => !!window.row('mcp:juniper'));
+  const edges = await page.evaluate(() => ({
+    turnOn: window
+      .row('mcp:juniper')
+      .querySelector('[data-action=enable-server]')
+      .getBoundingClientRect().right,
+    actions: window.row('mcp:drift').querySelector('.actions').getBoundingClientRect().right,
+  }));
+  assert.ok(Math.abs(edges.turnOn - edges.actions) < 1, JSON.stringify(edges));
+  assert.deepEqual(page.errors, []);
+});
+
+test('a disabled server from mcp.json, with no origin, still reads Disabled with no Turn on and keeps Remove', async (t) => {
+  const page = await open(t, { mcp: 'states' });
+  await page.until(() => !!window.row('mcp:glacier'));
+  assert.deepEqual(await pluginRow(page, 'mcp:glacier'), {
+    label: 'Disabled',
+    identity: 'glacier.example',
+    buttons: ['remove-server'],
+  });
+  assert.deepEqual(page.errors, []);
+});
+
+test('a plugin row says where its token is after its origin', async (t) => {
+  const page = await open(t, { mcp: 'states' });
+  await page.until(() => !!window.row('mcp:docs'));
+  await page.evaluate(() => {
+    const settings = window.model.settings;
+    const accounts = settings.accounts.bind(settings);
+    settings.accounts = () =>
+      accounts().map((account) =>
+        account.id === 'mcp:docs'
+          ? { ...account, identity: '', origin: { kind: 'plugin', name: 'tidewater' } }
+          : account
+      );
+    settings.emit('accounts', settings.accounts());
+    return true;
+  });
+  await page.until(() => !!window.row('mcp:docs').querySelector('[data-origin]'));
+  assert.equal(
+    (await pluginRow(page, 'mcp:docs')).identity,
+    'From the plugin tidewater · Token kept in the vault'
+  );
+  assert.deepEqual(page.errors, []);
+});
+
 test('a refused row re-reads its reason on every accounts event, and falls back to the line', async (t) => {
   const page = await open(t, { mcp: 'states' });
   await page.until(() => !!window.row('mcp:hollow'));
@@ -628,7 +796,7 @@ test('every trash button is named after its server for assistive technology', as
   const servers = await page.evaluate(() =>
     window.model.settings
       .accounts()
-      .filter((account) => account.group === 'mcp')
+      .filter((account) => account.group === 'mcp' && account.origin?.kind !== 'plugin')
       .map((account) => account.provider)
   );
   await page.send('Accessibility.enable');
