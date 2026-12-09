@@ -86,3 +86,54 @@ test('a scrub-only MCP call in Activity reads as sent with no token, by the prog
   );
   assert.deepEqual(page.errors, []);
 });
+
+test('endpoints and policy rows in Activity show no name before them, even when the entry carries one', async (t) => {
+  const page = await secrets(t);
+  await page.evaluate(() => {
+    const vault = window.model.vault;
+    const list = vault.list();
+    const next = {
+      ...list,
+      audit: [
+        {
+          type: 'endpoints',
+          seq: 42,
+          id: 'audit-42',
+          at: Date.now() - 20_000,
+          name: 'DOCS_MCP_TOKEN',
+          uid: null,
+          tag: null,
+          unpinned: { name: 'DOCS_MCP_TOKEN', server: 'docs', host: 'docs.example' },
+        },
+        {
+          type: 'policy',
+          seq: 43,
+          id: 'audit-43',
+          at: Date.now() - 10_000,
+          name: 'HARBOR_API_KEY',
+          uid: null,
+          tag: null,
+          file: '/etc/slicc/secrets-policy.toml',
+          sha256: null,
+          absent: true,
+          accepted: true,
+          changes: [],
+        },
+        ...list.audit,
+      ],
+    };
+    vault.list = () => next;
+    vault.emit('list', next);
+    return true;
+  });
+  await page.until(() => !!window.settingsPart('slicc-secrets', 'ol.audit li[data-seq="43"]'));
+  assert.deepEqual(await page.evaluate(() => [42, 43].map((seq) => window.auditText(seq))), [
+    'DOCS_MCP_TOKEN unpinned from docs.example; the next use pins it again',
+    '/etc/slicc/secrets-policy.toml was removed. Secrets are paused until it’s back.',
+  ]);
+  assert.match(
+    await page.evaluate(() => window.auditText(12)),
+    /^HARBOR_API_KEY · Sent to api\.harbor\.example: /
+  );
+  assert.deepEqual(page.errors, []);
+});

@@ -1564,7 +1564,10 @@ export class SliccSecrets extends ThemedElement {
     back?: ReadonlyMap<number, boolean>
   ): TemplateResult {
     const date = new Date(entry.at);
-    const name = 'name' in entry ? entry.name : null;
+    const name =
+      entry.type === 'policy' || entry.type === 'endpoints' || !('name' in entry)
+        ? null
+        : entry.name;
     return html`<li data-seq=${entry.seq} data-type=${entry.type}>
       <time datetime=${date.toISOString()} title=${date.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}>${since(entry.at)}</time>
       <span class="what">${name ? html`<code>${name}</code> · ` : nothing}${auditLine(entry, devices, (provider) => this.#provider(provider), back)}${entry.type === 'policy' || entry.type === 'refresh' || entry.type === 'endpoints' ? nothing : html` <span class="by">by ${shown(who(entry))}</span>`}${entry.type === 'endpoints' && vault ? this.#unpin(vault, entry, all) : nothing}</span>
