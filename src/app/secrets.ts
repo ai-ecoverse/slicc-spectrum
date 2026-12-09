@@ -256,6 +256,7 @@ export function auditLine(
     case 'session':
       return html`Sent over ${sessionProtocol(entry.protocol)} to ${entry.domain}:${entry.port}, ${sessionTrusted(entry.verifiedBy)}through ${exitLabel(entry.exit, devices)}`;
     case 'mcp':
+      if (entry.scrubOnly) return html`Sent with no token to the MCP server ${entry.server}`;
       return html`Sent to the MCP server ${entry.server} at ${entry.domain}: <code>${entry.method} ${entry.path}</code>, through ${exitLabel(entry.exit, devices)}`;
     case 'materialize':
       return html`Revealed to <code>${shown(entry.argv)}</code> in <code>${shown(entry.cwd)}</code>`;
@@ -1563,7 +1564,10 @@ export class SliccSecrets extends ThemedElement {
     back?: ReadonlyMap<number, boolean>
   ): TemplateResult {
     const date = new Date(entry.at);
-    const name = entry.type === 'policy' || entry.type === 'endpoints' ? null : entry.name;
+    const name =
+      entry.type === 'policy' || entry.type === 'endpoints' || !('name' in entry)
+        ? null
+        : entry.name;
     return html`<li data-seq=${entry.seq} data-type=${entry.type}>
       <time datetime=${date.toISOString()} title=${date.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}>${since(entry.at)}</time>
       <span class="what">${name ? html`<code>${name}</code> · ` : nothing}${auditLine(entry, devices, (provider) => this.#provider(provider), back)}${entry.type === 'policy' || entry.type === 'refresh' || entry.type === 'endpoints' ? nothing : html` <span class="by">by ${shown(who(entry))}</span>`}${entry.type === 'endpoints' && vault ? this.#unpin(vault, entry, all) : nothing}</span>
