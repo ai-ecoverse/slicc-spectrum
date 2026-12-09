@@ -3,7 +3,6 @@ import '@adobe/spectrum-wc/components/badge/swc-badge.js';
 import '@adobe/spectrum-wc/components/button/swc-button.js';
 import '@adobe/spectrum-wc/components/dropzone/swc-dropzone.js';
 import '@adobe/spectrum-wc/components/illustrated-message/swc-illustrated-message.js';
-import '@adobe/spectrum-wc/components/popover/swc-popover.js';
 import '@adobe/spectrum-wc/components/progress-circle/swc-progress-circle.js';
 import '@adobe/spectrum-wc/components/tooltip/swc-tooltip.js';
 import '@adobe/spectrum-wc/patterns/ai-toolkit/conversation-thread/swc-conversation-thread.js';
@@ -28,18 +27,8 @@ import { chatModels, meterVariant, shared, statusDot, statusLight, ThemedElement
 import { Arming, Ends, endCss, layout, Watched } from './command.ts';
 import { controlStyles } from './command-display.ts';
 import { fade, folders, type SliccComposer, smallest } from './composer.ts';
-import { dipTitle } from './dip.ts';
-import {
-  askingDip,
-  awayOf,
-  DipAway,
-  dipIcon,
-  dipPlaceCss,
-  type PlacedDip,
-  placeKey,
-  toolDips,
-  toolTitle,
-} from './dip-places.ts';
+import { askingDip, awayOf, DipAway, dipPlaceCss, type PlacedDip, placeKey } from './dip-places.ts';
+import { placedTools, toolbarAgent } from './dip-toolbar.ts';
 import { dipType } from './dips.ts';
 import { following, onWatch, watchOnly } from './follow.ts';
 import { markdownCss } from './markdown.ts';
@@ -69,8 +58,6 @@ import { settleModels } from './models.ts';
 import { SignInCopies, SignInWaits, signInCss, signInWait } from './sign-in.ts';
 import { connecting } from './tabs.ts';
 import { ViewSet } from './view-state.ts';
-
-type Toggle = HTMLElement & { open: boolean; updateComplete: Promise<boolean> };
 
 function joins(
   messages: readonly Message[],
@@ -386,34 +373,6 @@ export class SliccChat extends ThemedElement {
         min-width: calc(var(--swc-spacing-400) * 4.5);
         margin-inline-start: auto;
       }
-      header .tools {
-        display: flex;
-        flex: none;
-        align-items: center;
-        gap: var(--swc-spacing-50);
-        margin-inline-start: auto;
-        padding-inline-end: var(--swc-spacing-100);
-        border-inline-end: var(--swc-border-width-100) solid var(--swc-gray-200);
-      }
-      header .tools + swc-meter {
-        margin-inline-start: 0;
-      }
-      .tool-menu {
-        display: flex;
-        flex-direction: column;
-        inline-size: min(300px, calc(100vw - 32px));
-      }
-      .tool-menu slicc-dip::part(frame) {
-        border: 0;
-        border-radius: 0;
-        background: transparent;
-      }
-      .tool-foot {
-        display: flex;
-        justify-content: flex-end;
-        padding: var(--swc-spacing-50);
-        border-block-start: var(--swc-border-width-100) solid var(--swc-gray-200);
-      }
       header .cone {
         color: var(--swc-neutral-content-color-default);
         font-weight: var(--swc-bold-font-weight);
@@ -623,8 +582,6 @@ export class SliccChat extends ThemedElement {
   ];
 
   #away = new DipAway();
-  #tools: PlacedDip[] = [];
-  #tool: string | null = null;
   #modelFilter = new ModelFilter(this);
   #licks = new ViewSet(this, 'chat:licks');
   #runs = new ViewSet(this, 'chat:runs');
@@ -1418,76 +1375,9 @@ export class SliccChat extends ThemedElement {
         <sp-menu-item value="medium">Think</sp-menu-item>
         <sp-menu-item value="high">Think hard</sp-menu-item>
       </sp-picker>
-      ${this.#toolbar()}
       ${meter}
       <swc-action-button id="new-chat" size="s" quiet data-action="new-chat" accessible-label=${this.compact ? 'New conversation' : nothing} ?disabled=${empty} @click=${() => this.#newChat(agent)}><swc-icon-new slot="icon"></swc-icon-new>${this.compact ? nothing : 'New conversation'}</swc-action-button>
       <swc-tooltip for="new-chat" placement="bottom">${agent.kind === 'cone' && model.agent.freeze ? 'Start a new conversation. This one stays in the Freezer.' : 'Start a new conversation'}</swc-tooltip>`;
-  }
-
-  #toolbar(): TemplateResult | typeof nothing {
-    if (!this.#tools.length) return nothing;
-    return html`<div class="tools" role="group" aria-label="Tools">${this.#tools.map((dip, at) => {
-      const key = placeKey(dip);
-      const title = dipTitle(dip.source, toolTitle);
-      const id = `tool-${at}`;
-      const open = this.#tool === key;
-      const close = (event: Event) => {
-        (
-          (event.currentTarget as HTMLElement).closest('swc-popover') as HTMLElement & {
-            open: boolean;
-          }
-        ).open = false;
-      };
-      return html`<swc-action-button id=${id} size="s" quiet data-action="toolbar-dip" data-toolbar-dip=${key} accessible-label=${title}><slicc-lucide slot="icon" name=${dipIcon(dip.source)}></slicc-lucide></swc-action-button>
-        <swc-tooltip for=${id} placement="bottom">${title}</swc-tooltip>
-        <swc-popover for=${id} placement="bottom-end" accessible-label=${title} data-tool=${key} @swc-open=${() => this.#show(key)} @swc-after-open=${(event: Event) => (event.currentTarget as HTMLElement).querySelector<HTMLElement>('slicc-dip')?.focus()} @swc-close=${() => this.#hide(key)}>
-          ${
-            open
-              ? html`<div class="tool-menu" data-tool-menu=${key}>
-                  <slicc-dip surface="toolbar" .model=${this.model} agent=${dip.agentId} message=${dip.messageId} index=${dip.index} .source=${dip.source} @dip-lick=${close} @dip-escape=${close}></slicc-dip>
-                  <div class="tool-foot"><swc-action-button size="s" quiet data-action="remove-toolbar-dip" @click=${(event: Event) => this.#remove(event, key)}>Remove from toolbar</swc-action-button></div>
-                </div>`
-              : nothing
-          }
-        </swc-popover>`;
-    })}</div>`;
-  }
-
-  #remove(event: Event, key: string): void {
-    const popover = (event.currentTarget as HTMLElement).closest('swc-popover') as Toggle;
-    const tooltip = popover.previousElementSibling as Toggle;
-    popover.addEventListener(
-      'swc-after-close',
-      () => {
-        tooltip.open = false;
-        void tooltip.updateComplete.then(() => {
-          this.#away.put(key);
-          this.focusOn('slicc-composer', '.log');
-        });
-      },
-      { once: true }
-    );
-    popover.open = false;
-  }
-
-  #show(key: string): void {
-    this.#tool = key;
-    this.requestUpdate();
-  }
-
-  #hide(key: string): void {
-    if (this.#tool !== key) return;
-    this.#tool = null;
-    this.requestUpdate();
-  }
-
-  #open(key: string): void {
-    const popover = [
-      ...this.renderRoot.querySelectorAll<HTMLElement & { open: boolean }>(
-        'swc-popover[data-tool]'
-      ),
-    ].find((candidate) => candidate.dataset.tool === key);
-    if (popover) popover.open = true;
   }
 
   #latest(fresh: number): TemplateResult {
@@ -1522,14 +1412,14 @@ export class SliccChat extends ThemedElement {
     const away = this.#away;
     const asking = agent && editable ? askingDip(messages, agent.id) : null;
     const key = asking && placeKey(asking);
-    this.#tools = agent && editable ? toolDips(messages, agent.id, away) : [];
     this.#handlers.places =
       agent && editable
         ? {
             composer: key,
-            tools: new Set(this.#tools.map(placeKey)),
+            toolbar: toolbarAgent(this.model as SliccModel, agent.id),
+            tools: new Set(placedTools(this.model as SliccModel, agent.id, away).map(placeKey)),
             away,
-            open: (found) => this.#open(found),
+            open: (found) => this.#openTool(found, agent.id),
           }
         : undefined;
     this.#asking = key && !away.has(key) && !away.sent(key) ? key : null;
@@ -1537,6 +1427,16 @@ export class SliccChat extends ThemedElement {
   }
 
   #asking: string | null = null;
+
+  #openTool(key: string, agentId: string): void {
+    this.dispatchEvent(
+      new CustomEvent('open-toolbar-dip', {
+        detail: { key, agentId },
+        bubbles: true,
+        composed: true,
+      })
+    );
+  }
 
   #putAway = (): void => {
     if (this.#asking) this.#away.put(this.#asking);

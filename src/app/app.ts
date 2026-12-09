@@ -8,6 +8,7 @@ import { creatable, createCone } from './agents.ts';
 import { changesOf, type DocumentHold, holdDocument, shared, ThemedElement } from './base.ts';
 import { flushStarting } from './composer.ts';
 import { DipAway } from './dip-places.ts';
+import type { SliccDipToolbar } from './dip-toolbar.ts';
 import { Dips, dipType } from './dips.ts';
 import { followPage, terminalsAllowed, watchOnly } from './follow.ts';
 import { defaultFontBase, defaultVariableFont, installFonts } from './fonts.ts';
@@ -368,6 +369,9 @@ export class SliccApp extends ThemedElement {
     }
     :host([screen='phone']) header .spacer,
     :host([screen='phone']) header .view-label {
+      display: none;
+    }
+    :host([screen='tablet']) header slicc-dip-toolbar[data-tools] ~ sp-action-menu .view-label {
       display: none;
     }
     header {
@@ -772,6 +776,14 @@ export class SliccApp extends ThemedElement {
     this.show(id, section);
   }
 
+  #openTool = (event: Event): void => {
+    const { key, agentId } = (event as CustomEvent<{ key: string; agentId: string }>).detail;
+    if (agentId !== this.#cone()) this.model?.agent.select(agentId);
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector<SliccDipToolbar>('slicc-dip-toolbar')?.open(key)
+    );
+  };
+
   #offersSurface = (event: Event): void => {
     const { detail } = event as CustomEvent<{ id: string; offered: boolean }>;
     detail.offered = this.#offers(detail.id);
@@ -1171,7 +1183,7 @@ export class SliccApp extends ThemedElement {
           <span class="brand">slicc</span>
           ${
             this.#offers('chat')
-              ? keyed(
+              ? html`${keyed(
                   cones.map((agent) => agent.id).join(' '),
                   html`<sp-picker size="s" label="Agent" value=${this.#cone()} @change=${this.#pick}>
             ${cones.map((agent) => html`<sp-menu-item value=${agent.id}>${agent.name}<span slot="description">${agentTitle(this.model as SliccModel, agent) || untitled}</span></sp-menu-item>`)}
@@ -1191,7 +1203,7 @@ export class SliccApp extends ThemedElement {
                 : nothing
             }
           </sp-picker>`
-                )
+                )}<slicc-dip-toolbar .model=${this.model} agent=${this.#cone()} ?compact=${this.screen !== 'desktop'}></slicc-dip-toolbar>`
               : nothing
           }
           <span class="spacer"></span>
@@ -1244,6 +1256,7 @@ export class SliccApp extends ThemedElement {
             @new-terminal=${() => this.newTerminal()}
             @show-surface=${this.#showSurface}
             @offers-surface=${this.#offersSurface}
+            @open-toolbar-dip=${this.#openTool}
           ></slicc-dock>
           ${rails.right}
         </main>

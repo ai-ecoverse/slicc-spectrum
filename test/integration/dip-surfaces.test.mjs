@@ -50,15 +50,14 @@ async function patch(page) {
     const sprinkles = window.model.sprinkles;
     const messages = agent.messages.bind(agent);
     const dip = sprinkles.dip.bind(sprinkles);
-    window.posted = [];
+    window.posted = {};
     window.refs = [];
     sprinkles.dip = (ref, payload) => {
       window.refs.push({ ref, payload });
       dip(ref, payload);
     };
-    agent.messages = (id) =>
-      id === 'cone-sliccy' ? [...messages(id), ...window.posted] : messages(id);
-    window.post = async (id, texts, status = 'done') => {
+    agent.messages = (id) => [...messages(id), ...(window.posted[id] ?? [])];
+    window.post = async (id, texts, status = 'done', agentId = 'cone-sliccy') => {
       const message = {
         id,
         role: 'assistant',
@@ -67,13 +66,18 @@ async function patch(page) {
         createdAt: Date.now(),
         model: 'dummy',
       };
-      window.posted = [...window.posted.filter((item) => item.id !== id), message];
-      agent.emit('messages', 'cone-sliccy');
+      const list = window.posted[agentId] ?? [];
+      window.posted[agentId] = [...list.filter((item) => item.id !== id), message];
+      agent.emit('messages', agentId);
       await window.chatPart().updateComplete;
+      await window.app.updateComplete;
       return true;
     };
     window.append = async (message) => {
-      window.posted = [...window.posted, { createdAt: Date.now(), ...message }];
+      window.posted['cone-sliccy'] = [
+        ...(window.posted['cone-sliccy'] ?? []),
+        { createdAt: Date.now(), ...message },
+      ];
       agent.emit('messages', 'cone-sliccy');
       await window.chatPart().updateComplete;
       return true;
@@ -86,8 +90,10 @@ async function patch(page) {
       which === 'composer'
         ? window.composer('.dip-ask slicc-dip')
         : which === 'tool'
-          ? window.chatPart('.tool-menu slicc-dip')
-          : window.chatPart(which);
+          ? window.bar(':is(.tool-menu, .tool-stack) slicc-dip')
+          : which.startsWith('section:')
+            ? window.bar(`[data-tool-menu="${which.slice(8)}"] slicc-dip`)
+            : window.chatPart(which);
     window.frameOf = (which) => window.dipOf(which)?.shadowRoot.querySelector('iframe');
     window.place = (id, index = 0) =>
       window.chatPart(`[data-id="${id}"] .dip-place[data-dip="${index}"]`);
@@ -113,15 +119,18 @@ async function patch(page) {
       messages('cone-sliccy')
         .filter((message) => message.role === 'lick' && message.title === 'Dip')
         .map((message) => [message.text, JSON.parse(message.body)]);
+    window.bar = (selector) => window.$('slicc-app', 'slicc-dip-toolbar', selector);
     window.tools = () =>
       [
-        ...(window.chatPart()?.shadowRoot.querySelectorAll('[data-action="toolbar-dip"]') ?? []),
+        ...(window
+          .$('slicc-app', 'slicc-dip-toolbar')
+          ?.shadowRoot.querySelectorAll('[data-action^="toolbar-dip"]') ?? []),
       ].map((button) => [
-        button.dataset.toolbarDip,
+        button.dataset.toolbarDip ?? button.dataset.action,
         button.getAttribute('accessible-label'),
         button.querySelector('slicc-lucide').name,
       ]);
-    window.popover = () => window.chatPart('swc-popover[data-tool]');
+    window.popover = () => window.bar('swc-popover[data-tool]');
     return true;
   });
 }
@@ -434,7 +443,7 @@ test('without dip on the sprinkles port, composer and toolbar fences stay code a
       ask: !!window.composer('.dip-ask'),
       field: window.composer('swc-prompt-field').hidden,
       tools: window.tools(),
-      header: !!window.chatPart('header .tools'),
+      header: !!window.bar('.tools'),
       places: window.chatPart('[data-id="ask-n"]').querySelectorAll('.dip-place, slicc-dip').length,
       code: [...window.chatPart('[data-id="ask-n"]').querySelectorAll('pre.code')].map(
         (pre) => pre.dataset.lang
@@ -538,7 +547,7 @@ test('a guest seat sees a composer dip in the transcript, view only, and keeps i
   assert.deepEqual(page.errors, []);
 });
 
-test('an shtml=toolbar block puts a button in the chat header whose dropdown licks the cone and closes, and Remove takes it away until Add back', async (t) => {
+test('an shtml=toolbar block puts a button in the top bar after the cone picker, whose dropdown licks the cone and closes, and Remove takes it away until Add back', async (t) => {
   const page = await open(t);
   await page.evaluate(
     (text) => window.post('tool-a', [text]),
@@ -548,25 +557,29 @@ test('an shtml=toolbar block puts a button in the chat header whose dropdown lic
   assert.deepEqual(
     await page.evaluate(() => ({
       tools: window.tools(),
-      group: window.chatPart('header .tools').getAttribute('aria-label'),
+      group: window.bar('.tools').getAttribute('aria-label'),
+      after: window.$('slicc-app', 'header slicc-dip-toolbar').previousElementSibling.localName,
+      chat: !!window.chatPart('header .tools, header [data-action="toolbar-dip"]'),
       place: window.placed('tool-a'),
       inline: window.chatPart('[data-id="tool-a"] slicc-dip'),
     })),
     {
       tools: [['cone-sliccy/tool-a/0', 'Harbor tools', 'anchor']],
-      group: 'Tools',
+      group: 'Tools from sliccy',
+      after: 'sp-picker',
+      chat: false,
       place: { state: 'live', text: 'Harbor tools · In the toolbar Open' },
       inline: null,
     }
   );
-  await tap(page, 'window.chatPart(\'[data-action="toolbar-dip"]\')');
+  await tap(page, 'window.bar(\'[data-action="toolbar-dip"]\')');
   await loaded(page, 'tool');
   assert.deepEqual(
     await page.evaluate(() => ({
       open: window.popover().open,
       label: window.popover().getAttribute('accessible-label'),
       surface: window.dipOf('tool').getAttribute('surface'),
-      remove: window.chatPart('.tool-menu [data-action="remove-toolbar-dip"]').textContent.trim(),
+      remove: window.bar('.tool-menu [data-action="remove-toolbar-dip"]').textContent.trim(),
     })),
     { open: true, label: 'Harbor tools', surface: 'toolbar', remove: 'Remove from toolbar' }
   );
@@ -589,7 +602,7 @@ test('an shtml=toolbar block puts a button in the chat header whose dropdown lic
   await page.screenshot(new URL('toolbar-dip.png', page.dir));
   await press(page, 'tool', '#tides');
   await page.until(() => window.licks().length === 1);
-  await page.until(() => !window.popover().open && !window.chatPart('.tool-menu'));
+  await page.until(() => !window.popover().open && !window.bar('.tool-menu'));
   assert.deepEqual(await page.evaluate(() => window.licks()), [['tides', { port: 'Porto' }]]);
   assert.deepEqual(await page.evaluate(() => window.tools().length), 1);
   await page.evaluate(() => {
@@ -599,12 +612,12 @@ test('an shtml=toolbar block puts a button in the chat header whose dropdown lic
   await loaded(page, 'tool');
   await press(page, 'tool', '#head');
   await page.press('Escape');
-  await page.until(() => !window.popover().open && !window.chatPart('.tool-menu'));
+  await page.until(() => !window.popover().open && !window.bar('.tool-menu'));
   assert.equal(await page.evaluate(() => window.licks().length), 1);
-  await tap(page, 'window.chatPart(\'[data-action="toolbar-dip"]\')');
+  await tap(page, 'window.bar(\'[data-action="toolbar-dip"]\')');
   await loaded(page, 'tool');
   await page.evaluate(() => {
-    window.chatPart('.tool-menu [data-action="remove-toolbar-dip"]').click();
+    window.bar('.tool-menu [data-action="remove-toolbar-dip"]').click();
     return true;
   });
   await page.until(() => window.tools().length === 0);
@@ -612,7 +625,7 @@ test('an shtml=toolbar block puts a button in the chat header whose dropdown lic
     await page.evaluate(() => ({
       place: window.placed('tool-a'),
       saved: JSON.parse(localStorage.getItem('slicc-ui.dips-away')),
-      header: !!window.chatPart('header .tools'),
+      header: !!window.bar('.tools'),
     })),
     {
       place: { state: 'away', text: 'Harbor tools · Removed from the toolbar Add back' },
@@ -663,6 +676,203 @@ test('the toolbar keeps the newest dip of each title, at most four, in the order
   assert.equal(
     await page.evaluate(() => window.placed('tool-2').text),
     'Beta · No longer in the toolbar'
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+async function resize(page, width) {
+  await page.send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height: 860,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await page.until(
+    (width) =>
+      innerWidth === width &&
+      window.$('slicc-app', 'header').getBoundingClientRect().width === width &&
+      window.app.getAttribute('screen') ===
+        (width < 640 ? 'phone' : width < 1200 ? 'tablet' : 'desktop'),
+    width
+  );
+  await page.evaluate(async () => {
+    await window.app.updateComplete;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return true;
+  });
+}
+
+const fits = () => {
+  const header = window.$('slicc-app', 'header');
+  const theme = header.querySelector('#theme').getBoundingClientRect();
+  const label = header.querySelector('.view-label');
+  return {
+    fits: header.scrollWidth <= header.clientWidth && theme.right <= header.clientWidth,
+    view: getComputedStyle(label).display !== 'none' && label.getBoundingClientRect().width > 0,
+  };
+};
+
+test("the top bar shows the picked cone's toolbar dips, swaps them with the cone, and Open on another cone's dip picks that cone", async (t) => {
+  const page = await open(t);
+  await page.evaluate(
+    (sliccy, harbor) =>
+      window
+        .post('tool-s', [sliccy])
+        .then(() => window.post('tool-h', [harbor], 'done', 'cone-harbor')),
+    fence('shtml=toolbar', tools()),
+    fence('shtml=toolbar', tools('Forecast desk', 'cloud-sun'))
+  );
+  await page.until(() => window.tools().length === 1);
+  assert.deepEqual(await page.evaluate(() => window.tools()), [
+    ['cone-sliccy/tool-s/0', 'Harbor tools', 'anchor'],
+  ]);
+  await page.evaluate(() => {
+    window.model.agent.select('cone-harbor');
+    return true;
+  });
+  await page.until(() => window.tools()[0]?.[0] === 'cone-harbor/tool-h/0');
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      tools: window.tools(),
+      group: window.bar('.tools').getAttribute('aria-label'),
+    })),
+    {
+      tools: [['cone-harbor/tool-h/0', 'Forecast desk', 'cloud-sun']],
+      group: 'Tools from harbor',
+    }
+  );
+  await page.evaluate(() => {
+    window.$('slicc-app', 'slicc-dock').dispatchEvent(
+      new CustomEvent('open-toolbar-dip', {
+        detail: { key: 'cone-sliccy/tool-s/0', agentId: 'cone-sliccy' },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    return true;
+  });
+  await loaded(page, 'tool');
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      active: window.model.agent.active(),
+      open: window.popover().open,
+      menu: window.bar('.tool-menu').dataset.toolMenu,
+    })),
+    { active: 'cone-sliccy', open: true, menu: 'cone-sliccy/tool-s/0' }
+  );
+  await press(page, 'tool', '#head');
+  await page.press('Escape');
+  await page.until(() => !window.bar('.tool-menu'));
+  await page.evaluate(() => {
+    window.model.agent.select('scoop-wren');
+    return true;
+  });
+  await page.evaluate(
+    (text) => window.post('tool-w', [text], 'done', 'scoop-wren'),
+    fence('shtml=toolbar', tools('Wren tools', 'bird'))
+  );
+  await page.until(() => !!window.deep('[data-id="tool-w"] slicc-dip'));
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const dip = window.deep('[data-id="tool-w"] slicc-dip');
+      return {
+        tools: window.tools().map(([key]) => key),
+        surface: dip?.getAttribute('surface'),
+        readonly: dip?.hasAttribute('readonly'),
+        place: !!window.deep('[data-id="tool-w"] .dip-place'),
+      };
+    }),
+    { tools: ['cone-sliccy/tool-s/0'], surface: 'toolbar', readonly: false, place: false }
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('on a tablet or phone, two or more toolbar dips share one Tools button that stacks them, and the top bar still fits', async (t) => {
+  const page = await open(t);
+  for (const [id, title, icon] of [
+    ['tool-p1', 'Harbor tools', 'anchor'],
+    ['tool-p2', 'Tides', 'waves'],
+  ])
+    await page.evaluate(
+      (id, text) => window.post(id, [text]),
+      id,
+      fence('shtml=toolbar', tools(title, icon))
+    );
+  await resize(page, 1280);
+  assert.deepEqual(
+    await page.evaluate(
+      (fits) => ({ tools: window.tools().length, ...new Function(`return (${fits})()`)() }),
+      fits.toString()
+    ),
+    { tools: 2, fits: true, view: true }
+  );
+  await resize(page, 640);
+  assert.deepEqual(
+    await page.evaluate(
+      (fits) => ({ tools: window.tools(), ...new Function(`return (${fits})()`)() }),
+      fits.toString()
+    ),
+    { tools: [['toolbar-dips', 'Tools from sliccy, 2', 'sparkles']], fits: true, view: false }
+  );
+  await resize(page, 420);
+  assert.deepEqual(
+    await page.evaluate(
+      (fits) => ({ tools: window.tools(), ...new Function(`return (${fits})()`)() }),
+      fits.toString()
+    ),
+    { tools: [['toolbar-dips', 'Tools from sliccy, 2', 'sparkles']], fits: true, view: false }
+  );
+  await tap(page, 'window.bar(\'[data-action="toolbar-dips"]\')');
+  await loaded(page, 'section:cone-sliccy/tool-p2/0');
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      sections: [...window.bar('.tool-stack').querySelectorAll('.tool-section')].map((section) => [
+        section.dataset.toolMenu,
+        section.querySelector('.tool-title span').textContent,
+        section
+          .querySelector('[data-action="remove-toolbar-dip"]')
+          .getAttribute('accessible-label'),
+      ]),
+      inside: (() => {
+        const rect = window.bar('.tool-stack').getBoundingClientRect();
+        return rect.left >= 0 && rect.right <= innerWidth;
+      })(),
+    })),
+    {
+      sections: [
+        ['cone-sliccy/tool-p1/0', 'Harbor tools', 'Remove Harbor tools from the toolbar'],
+        ['cone-sliccy/tool-p2/0', 'Tides', 'Remove Tides from the toolbar'],
+      ],
+      inside: true,
+    }
+  );
+  await steady(page, 'section:cone-sliccy/tool-p2/0');
+  await page.evaluate(() => new Promise((resolve) => setTimeout(() => resolve(true), 300)));
+  await page.screenshot(new URL('toolbar-dips-phone.png', page.dir));
+  await press(page, 'section:cone-sliccy/tool-p2/0', '#tides');
+  await page.until(() => window.licks().length === 1);
+  await page.until(() => !window.bar('.tool-stack'));
+  assert.deepEqual(
+    await page.evaluate(() => [window.licks(), window.refs.map(({ ref }) => ref.messageId)]),
+    [[['tides', { port: 'Porto' }]], ['tool-p2']]
+  );
+  await page.evaluate(() => {
+    window.place('tool-p1').querySelector('[data-action="open-toolbar-dip"]').click();
+    return true;
+  });
+  await loaded(page, 'section:cone-sliccy/tool-p1/0');
+  await page.evaluate(() => {
+    window
+      .bar('[data-tool-menu="cone-sliccy/tool-p2/0"] [data-action="remove-toolbar-dip"]')
+      .click();
+    return true;
+  });
+  await page.until(
+    () => window.tools().length === 1 && window.tools()[0][0] === 'cone-sliccy/tool-p1/0'
+  );
+  assert.deepEqual(
+    await page.evaluate((fits) => new Function(`return (${fits})()`)(), fits.toString()),
+    { fits: true, view: false }
   );
   assert.deepEqual(page.errors, []);
 });

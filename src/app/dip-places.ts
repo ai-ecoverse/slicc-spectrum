@@ -22,6 +22,7 @@ export type PlaceState = 'preview' | 'live' | 'away' | 'sent' | 'past';
 
 export interface DipPlaces {
   composer: string | null;
+  toolbar: boolean;
   tools: ReadonlySet<string>;
   away: DipAway;
   open(key: string): void;

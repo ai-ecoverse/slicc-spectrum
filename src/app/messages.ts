@@ -688,7 +688,7 @@ function dipper(message: AssistantMessage, handlers: Handlers): Handlers['dip'] 
   const preview = message.status === 'streaming';
   const places = handlers.readOnly ? undefined : handlers.places;
   return (source, index, surface) =>
-    surface !== 'inline' && places
+    places && (surface === 'composer' || (surface === 'toolbar' && places.toolbar))
       ? dipPlace({ agentId, messageId: message.id, index, source, surface }, places, preview)
       : html`<slicc-dip data-dip=${index} .model=${model} agent=${agentId} message=${message.id} index=${index} surface=${surface} .source=${source} ?preview=${preview} ?readonly=${handlers.readOnly}></slicc-dip>`;
 }
