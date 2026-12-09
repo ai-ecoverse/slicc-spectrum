@@ -18,7 +18,7 @@ import {
   toolTitle,
 } from './dip-places.ts';
 import { onWatch, watchOnly } from './follow.ts';
-import { quietTip, wakeTip } from './popover-tip.ts';
+import { own, quietTip, wakeTip } from './popover-tip.ts';
 
 type Toggle = HTMLElement & { open: boolean; updateComplete: Promise<boolean> };
 
@@ -178,6 +178,7 @@ export class SliccDipToolbar extends ModelElement {
   #focus = '';
 
   #opened = (event: Event): void => {
+    if (!own(event)) return;
     const popover = event.currentTarget as HTMLElement;
     const section = [...popover.querySelectorAll<HTMLElement>('[data-tool-menu]')].find(
       (candidate) => candidate.dataset.toolMenu === this.#focus
@@ -194,25 +195,25 @@ export class SliccDipToolbar extends ModelElement {
   #remove(event: Event, key: string): void {
     const popover = (event.currentTarget as HTMLElement).closest('swc-popover') as Toggle;
     const tooltip = popover.previousElementSibling as Toggle;
-    popover.addEventListener(
-      'swc-after-close',
-      () => {
-        tooltip.open = false;
-        void tooltip.updateComplete.then(() => this.#away.put(key));
-      },
-      { once: true }
-    );
+    const closed = (done: Event) => {
+      if (!own(done)) return;
+      popover.removeEventListener('swc-after-close', closed);
+      tooltip.open = false;
+      void tooltip.updateComplete.then(() => this.#away.put(key));
+    };
+    popover.addEventListener('swc-after-close', closed);
     popover.open = false;
   }
 
   #show(event: Event, key: string): void {
+    if (!own(event)) return;
     quietTip(event);
     this.#tool = key;
     this.requestUpdate();
   }
 
-  #hide(key: string): void {
-    if (this.#tool !== key) return;
+  #hide(event: Event, key: string): void {
+    if (!own(event) || this.#tool !== key) return;
     this.#tool = null;
     this.requestUpdate();
   }
@@ -223,7 +224,7 @@ export class SliccDipToolbar extends ModelElement {
     const id = this.#id(key);
     return html`<swc-action-button id=${id} size="s" quiet data-action="toolbar-dip" data-toolbar-dip=${key} accessible-label=${title}><slicc-lucide slot="icon" name=${dipIcon(dip.source)}></slicc-lucide></swc-action-button>
       <swc-tooltip for=${id} placement="bottom">${title}</swc-tooltip>
-      <swc-popover for=${id} placement="bottom-start" accessible-label=${title} data-tool=${key} @swc-open=${(event: Event) => this.#show(event, key)} @swc-after-open=${this.#opened} @swc-close=${() => this.#hide(key)} @swc-after-close=${wakeTip}>
+      <swc-popover for=${id} placement="bottom-start" accessible-label=${title} data-tool=${key} @swc-open=${(event: Event) => this.#show(event, key)} @swc-after-open=${this.#opened} @swc-close=${(event: Event) => this.#hide(event, key)} @swc-after-close=${wakeTip}>
         ${
           this.#tool === key
             ? html`<div class="tool-menu" data-tool-menu=${key}>
@@ -254,7 +255,7 @@ export class SliccDipToolbar extends ModelElement {
     const label = `Tools from ${name}, ${tools.length}`;
     return html`<swc-action-button id="tools" size="s" quiet data-action="toolbar-dips" accessible-label=${label}><slicc-lucide slot="icon" name=${dipToolIcon}></slicc-lucide></swc-action-button>
       <swc-tooltip for="tools" placement="bottom">${label}</swc-tooltip>
-      <swc-popover for="tools" placement="bottom-start" accessible-label=${`Tools from ${name}`} data-tool=${stacked} @swc-open=${(event: Event) => this.#show(event, stacked)} @swc-after-open=${this.#opened} @swc-close=${() => this.#hide(stacked)} @swc-after-close=${wakeTip}>
+      <swc-popover for="tools" placement="bottom-start" accessible-label=${`Tools from ${name}`} data-tool=${stacked} @swc-open=${(event: Event) => this.#show(event, stacked)} @swc-after-open=${this.#opened} @swc-close=${(event: Event) => this.#hide(event, stacked)} @swc-after-close=${wakeTip}>
         ${this.#tool === stacked ? html`<div class="tool-stack">${tools.map((dip) => this.#section(dip))}</div>` : nothing}
       </swc-popover>`;
   }
