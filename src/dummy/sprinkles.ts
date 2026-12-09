@@ -12,6 +12,7 @@ import type {
   SprinklePort,
 } from '../model/types.ts';
 import type { DummyAgent } from './agent.ts';
+import { dipReply } from './script.ts';
 
 export function homePath(path: unknown): string {
   const text = String(path);
@@ -81,6 +82,8 @@ export class DummySprinkles extends Emitter<SprinkleEvents> implements SprinkleP
       payload.action || 'event',
       JSON.stringify(payload.data ?? null, null, 2)
     );
+    const steps = dipReply(payload.action, payload.data);
+    if (steps) void this.#agent.respond(ref.agentId, steps);
   }
 
   async dipCall(ref: DipRef, method: DipMethod, args: readonly unknown[]): Promise<unknown> {

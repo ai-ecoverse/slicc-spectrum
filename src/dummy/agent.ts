@@ -360,16 +360,28 @@ export class DummyAgent extends Emitter<AgentEvents> implements AgentPort {
     await this.#run(agentId, message, 'run');
   }
 
-  async #run(agentId: string, message: Outgoing, delivered: DeliveredAs): Promise<void> {
+  async respond(agentId: string, steps: Step[]): Promise<void> {
+    if (!this.#agent(agentId) || this.busy(agentId)) return;
+    await this.#run(agentId, { text: '' }, 'run', steps);
+  }
+
+  async #run(
+    agentId: string,
+    message: Outgoing,
+    delivered: DeliveredAs,
+    scripted?: Step[]
+  ): Promise<void> {
     const agent = this.#agent(agentId) as Agent;
     const prompt = message.text.trim();
     this.#suggestions.delete(agentId);
     const run: Run = { stopped: false, steers: [], pace: 1 };
     this.#runs.set(agentId, run);
-    this.#post(agentId, this.#user(message, delivered));
+    if (!scripted) this.#post(agentId, this.#user(message, delivered));
     let reply = this.#reply(agent.model);
     this.#post(agentId, reply);
-    let { steps, suggestion } = script(prompt, message.attachments ?? []);
+    let { steps, suggestion } = scripted
+      ? { steps: scripted, suggestion: 'Run the tests' }
+      : script(prompt, message.attachments ?? []);
     run.pace = this.#pace(agentId, steps);
     while (steps.length && !run.stopped) {
       const step = steps[0] as Step;

@@ -1,6 +1,7 @@
 import { css, html, nothing, type TemplateResult } from 'lit';
 import type {
   AlignType,
+  Code,
   Definition,
   ImageReference,
   List,
@@ -25,7 +26,25 @@ import { highlight } from './highlight.ts';
 type Output = TemplateResult | string | typeof nothing;
 type Definitions = Map<string, Definition>;
 
-export type DipRender = (source: string, index: number) => TemplateResult;
+export type DipSurface = 'inline' | 'composer' | 'toolbar';
+
+export type DipRender = (source: string, index: number, surface: DipSurface) => TemplateResult;
+
+export interface DipBlock {
+  source: string;
+  surface: DipSurface;
+  closed: boolean;
+}
+
+const surfaces = new Map<string, DipSurface>([
+  ['shtml', 'inline'],
+  ['shtml=composer', 'composer'],
+  ['shtml=toolbar', 'toolbar'],
+]);
+
+export function dipSurface(lang: string | null | undefined): DipSurface | undefined {
+  return surfaces.get(lang ?? '');
+}
 
 interface Context {
   definitions: Definitions;
@@ -248,7 +267,8 @@ function flow(node: RootContent, context: Context): Output {
       return html`<p class="heading" role="heading" aria-level=${Math.min(context.level === null ? node.depth + 2 : context.level + 1, 6)}>${inline(node, context)}</p>`;
     case 'code': {
       const index = context.dips.get(node);
-      if (index !== undefined && closed.has(node)) return context.dip!(node.value, index);
+      if (index !== undefined && closed.has(node))
+        return context.dip!(node.value, index, dipSurface(node.lang)!);
       const sealed = !context.streaming || closed.has(node);
       return html`<pre class="code" data-lang=${node.lang || nothing}><code>${node.lang && sealed ? highlight(node.value, node.lang!) : node.value}</code></pre>`;
     }
@@ -283,17 +303,25 @@ function block(node: RootContent, context: Context): Output {
 }
 
 function shtml(node: Nodes, found: Map<Nodes, number>): boolean {
-  if (node.type === 'code' && node.lang === 'shtml') {
+  if (node.type === 'code' && dipSurface(node.lang)) {
     found.set(node, found.size);
     return true;
   }
   return 'children' in node && node.children.map((child) => shtml(child, found)).includes(true);
 }
 
-export function dipCount(text: string, whole = true): number {
+export function dipBlocks(text: string, whole = true): DipBlock[] {
   const found = new Map<Nodes, number>();
   for (const node of parse(text, whole).blocks) shtml(node, found);
-  return found.size;
+  return [...found.keys()].map((node) => ({
+    source: (node as Code).value,
+    surface: dipSurface((node as Code).lang)!,
+    closed: closed.has(node),
+  }));
+}
+
+export function dipCount(text: string, whole = true): number {
+  return dipBlocks(text, whole).length;
 }
 
 export function markdown(text: string, options: MarkdownOptions = {}): TemplateResult {

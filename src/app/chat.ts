@@ -27,6 +27,8 @@ import { chatModels, meterVariant, shared, statusDot, statusLight, ThemedElement
 import { Arming, Ends, endCss, layout, Watched } from './command.ts';
 import { controlStyles } from './command-display.ts';
 import { fade, folders, type SliccComposer, smallest } from './composer.ts';
+import { askingDip, awayOf, DipAway, dipPlaceCss, type PlacedDip, placeKey } from './dip-places.ts';
+import { placedTools, toolbarAgent } from './dip-toolbar.ts';
 import { dipType } from './dips.ts';
 import { following, onWatch, watchOnly } from './follow.ts';
 import { markdownCss } from './markdown.ts';
@@ -324,6 +326,7 @@ export class SliccChat extends ThemedElement {
     endCss,
     unsafeCSS(link),
     signInCss,
+    dipPlaceCss,
     css`
       :host {
         position: relative;
@@ -578,6 +581,7 @@ export class SliccChat extends ThemedElement {
     `,
   ];
 
+  #away = new DipAway();
   #modelFilter = new ModelFilter(this);
   #licks = new ViewSet(this, 'chat:licks');
   #runs = new ViewSet(this, 'chat:runs');
@@ -666,9 +670,11 @@ export class SliccChat extends ThemedElement {
       this.compact = size > 0 && size < compactWidth;
     });
     width.observe(this);
+    this.#away = awayOf(this) ?? this.#away;
     return [
       ...super.subscribe(model),
       () => width.disconnect(),
+      this.#away.on('change', () => this.requestUpdate()),
       model.settings.on('settings', settle),
       model.settings.on('accounts', settle),
       model.agent.on('active', () => {
@@ -1240,6 +1246,7 @@ export class SliccChat extends ThemedElement {
       !agent.frozen &&
       !watchOnly(model) &&
       !model.seat &&
+      !this.#asking &&
       !model.agent.busy(agent.id)
         ? model.agent.suggestion(agent.id)
         : null;
@@ -1397,6 +1404,48 @@ export class SliccChat extends ThemedElement {
     this.#handlers.surface = readSurface(this.renderRoot);
   }
 
+  #places(
+    agent: Agent | undefined,
+    messages: readonly Message[],
+    editable: boolean
+  ): PlacedDip | null {
+    const away = this.#away;
+    const asking = agent && editable ? askingDip(messages, agent.id) : null;
+    const key = asking && placeKey(asking);
+    this.#handlers.places =
+      agent && editable
+        ? {
+            composer: key,
+            toolbar: toolbarAgent(this.model as SliccModel, agent.id),
+            tools: new Set(placedTools(this.model as SliccModel, agent.id, away).map(placeKey)),
+            away,
+            open: (found) => this.#openTool(found, agent.id),
+          }
+        : undefined;
+    this.#asking = key && !away.has(key) && !away.sent(key) ? key : null;
+    return this.#asking ? asking : null;
+  }
+
+  #asking: string | null = null;
+
+  #openTool(key: string, agentId: string): void {
+    this.dispatchEvent(
+      new CustomEvent('open-toolbar-dip', {
+        detail: { key, agentId },
+        bubbles: true,
+        composed: true,
+      })
+    );
+  }
+
+  #putAway = (): void => {
+    if (this.#asking) this.#away.put(this.#asking);
+  };
+
+  #answered = (): void => {
+    if (this.#asking) this.#away.send(this.#asking);
+  };
+
   #thread(
     items: Entry[],
     older: boolean,
@@ -1434,6 +1483,11 @@ export class SliccChat extends ThemedElement {
     this.#handlers.seat = seat?.label;
     const messages = agent ? (this.model?.agent.messages(agent.id) ?? []) : [];
     this.#tail = messages.at(-1)?.id ?? '';
+    const asking = this.#places(
+      agent,
+      messages,
+      !this.#handlers.readOnly && !!this.model?.sprinkles.dip
+    );
     const { items, asks } = dock(agent ? this.#items(messages, agent) : [], messages, seat);
     const keys = items.flatMap(([key]) => (key.startsWith('day:') ? [] : [key]));
     if (!this.behind) this.#mark = keys.at(-1) ?? '';
@@ -1484,7 +1538,7 @@ export class SliccChat extends ThemedElement {
             ? nothing
             : html`<p class="watch-only" role="note" data-follow="watch">${watch}</p>`
           : this.model && !agent?.frozen
-            ? html`<slicc-composer .model=${this.model} .agent=${this.agent}></slicc-composer>`
+            ? html`<slicc-composer .model=${this.model} .agent=${this.agent} .dip=${asking} @dip-dismiss=${this.#putAway} @dip-escape=${this.#putAway} @dip-lick=${this.#answered}></slicc-composer>`
             : nothing
       }
     `;

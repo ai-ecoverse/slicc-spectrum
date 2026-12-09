@@ -75,6 +75,7 @@ export {
 export type { NoticeScenario } from './dummy/notices.ts';
 export { DummyNotices, noticeFixtures } from './dummy/notices.ts';
 export { providerAccount, providerAccounts, providerFixtures } from './dummy/providers.ts';
+export { deployAsk, dipReply, harborTools, shipAsk } from './dummy/script.ts';
 export type {
   DummyLogin,
   DummyServers,

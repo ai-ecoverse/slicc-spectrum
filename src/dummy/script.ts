@@ -514,6 +514,89 @@ function dip(): Step[] {
   ];
 }
 
+export const deployAsk = `<title>Deploy target</title>
+<p>The forecast build passed. Where should it go?</p>
+<button data-action="deploy" data-action-data='{"target":"staging"}'>Staging<small>Resets every night, safe to break</small></button>
+<button data-action="deploy" data-action-data='{"target":"preview"}'>A preview link<small>Lives for 24 hours</small></button>
+<button data-action="deploy" data-action-data='{"target":"production"}'>Production<small>harbor.example, about 1,200 requests a minute</small></button>`;
+
+export const shipAsk = `<title>Deploy to production?</title>
+<p>This replaces build <b>4f2a91c</b> on harbor.example.</p>
+<label><input type="checkbox" id="smoke" checked> Run the smoke tests after it’s out</label>
+<div class="sprinkle-btn-group">
+  <button class="sprinkle-btn sprinkle-btn--primary" onclick="slicc.lick({ action: 'ship', data: { smoke: document.getElementById('smoke').checked } })">Deploy to production</button>
+  <button class="sprinkle-btn sprinkle-btn--secondary" data-action="cancel">Not now</button>
+</div>`;
+
+export const harborTools = `<title>Harbor tools</title>
+<link rel="icon" href="anchor">
+<h3>Forecast</h3>
+<button data-action="refresh"><i data-lucide="refresh-cw"></i>Refresh the forecast cache<small>Drops 312 cached forecasts</small></button>
+<button data-action="tides"><i data-lucide="waves"></i>Show today’s tides</button>
+<hr>
+<button data-action="deploy" data-action-data='{"target":"staging"}'><i data-lucide="rocket"></i>Deploy to staging</button>`;
+
+function asking(): Step[] {
+  return [
+    { type: 'thinking', text: 'The build is green. Ask where it goes before deploying.' },
+    { type: 'text', text: `Ready to deploy.\n\n\`\`\`shtml=composer\n${deployAsk}\n\`\`\`\n` },
+  ];
+}
+
+function tools(): Step[] {
+  return [
+    {
+      type: 'text',
+      text: `I put the harbor shortcuts in the toolbar.\n\n\`\`\`shtml=toolbar\n${harborTools}\n\`\`\`\n`,
+    },
+  ];
+}
+
+function deployed(target: string, command: string): Step[] {
+  return [
+    {
+      type: 'tool',
+      name: 'bash',
+      title: `Deploy to ${target}`,
+      input: command,
+      output: `Uploaded harbor (412 KiB)\nDeployed harbor to ${target} in 3.8 s`,
+      paths: [],
+      ticks: 30,
+    },
+    { type: 'text', text: `Deployed the forecast build to **${target}**.` },
+  ];
+}
+
+export function dipReply(action: string, data: unknown): Step[] | null {
+  const given = (data ?? {}) as { target?: unknown; smoke?: unknown };
+  if (action === 'deploy' && given.target === 'production')
+    return [
+      { type: 'text', text: `One more check.\n\n\`\`\`shtml=composer\n${shipAsk}\n\`\`\`\n` },
+    ];
+  if (action === 'deploy' && typeof given.target === 'string')
+    return deployed(given.target, `wrangler deploy --env ${given.target}`);
+  if (action === 'ship')
+    return deployed(
+      'production',
+      `wrangler deploy --env production${given.smoke ? ' && npm run smoke' : ''}`
+    );
+  if (action === 'cancel') return [{ type: 'text', text: 'Left production alone.' }];
+  if (action === 'refresh')
+    return [
+      {
+        type: 'tool',
+        name: 'bash',
+        title: 'Refresh the forecast cache',
+        input: 'harbor cache clear forecasts',
+        output: 'Dropped 312 cached forecasts',
+        paths: [],
+        ticks: 20,
+      },
+      { type: 'text', text: 'The forecast cache is empty, so the next requests fetch fresh data.' },
+    ];
+  return null;
+}
+
 function look(attachments: readonly Attachment[]): Step[] {
   const names = attachments.map((attachment) => attachment.name).join(', ');
   const images = attachments.filter((attachment) => attachment.kind === 'image').length;
@@ -557,6 +640,8 @@ export function script(
   if (/\breplay\b/.test(text)) return { steps: replay(), suggestion };
   if (/\bleaky\b/.test(text)) return { steps: leaky(), suggestion };
   if (/\bdips?\b/.test(text)) return { steps: dip(), suggestion };
+  if (/\b(composer|deploy)\b/.test(text)) return { steps: asking(), suggestion };
+  if (/\btoolbar\b/.test(text)) return { steps: tools(), suggestion };
   if (/\b(ask|choose|decide)\b/.test(text)) return { steps: ask(), suggestion };
   if (/\b(debug|investigate)\b/.test(text)) return { steps: investigate(), suggestion };
   if (/\b(search|grep)\b/.test(text)) return { steps: search(), suggestion };

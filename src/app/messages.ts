@@ -46,7 +46,8 @@ import type {
 } from '../model/types.ts';
 import { ansi, type Surface } from './ansi.ts';
 import { end } from './command.ts';
-import { dipCount, markdown } from './markdown.ts';
+import { type DipPlaces, dipPlace } from './dip-places.ts';
+import { type DipSurface, dipCount, markdown } from './markdown.ts';
 import { type Copied, signInDetails, signInText } from './sign-in.ts';
 import { toolResult, toolResultCss } from './tool-exit.ts';
 import { headline } from './tool-title.ts';
@@ -74,7 +75,8 @@ export interface Handlers {
   licks?: ViewSet;
   runs?: ViewSet;
   detail?: { has(id: string): boolean; toggle(id: string): void };
-  dip?(source: string, index: number): TemplateResult;
+  dip?(source: string, index: number, surface: DipSurface): TemplateResult;
+  places?: DipPlaces;
   commands?: {
     seen(id: string): boolean;
     armed(event: MouseEvent): boolean;
@@ -616,7 +618,10 @@ function part(
   switch (entry.type) {
     case 'text': {
       const dip = handlers.dip;
-      const render = dip && ((source: string, index: number) => dip(source, offset + index));
+      const render =
+        dip &&
+        ((source: string, index: number, surface: DipSurface) =>
+          dip(source, offset + index, surface));
       return html`<div class="text markdown">${markdown(entry.text, { streaming, dip: render })}</div>`;
     }
     case 'thinking':
@@ -681,8 +686,11 @@ function dipper(message: AssistantMessage, handlers: Handlers): Handlers['dip'] 
   if (!model?.sprinkles.dip || !agentId) return undefined;
   if (message.status !== 'streaming' && message.status !== 'done') return undefined;
   const preview = message.status === 'streaming';
-  return (source, index) =>
-    html`<slicc-dip data-dip=${index} .model=${model} agent=${agentId} message=${message.id} index=${index} .source=${source} ?preview=${preview} ?readonly=${handlers.readOnly}></slicc-dip>`;
+  const places = handlers.readOnly ? undefined : handlers.places;
+  return (source, index, surface) =>
+    places && (surface === 'composer' || (surface === 'toolbar' && places.toolbar))
+      ? dipPlace({ agentId, messageId: message.id, index, source, surface }, places, preview)
+      : html`<slicc-dip data-dip=${index} .model=${model} agent=${agentId} message=${message.id} index=${index} surface=${surface} .source=${source} ?preview=${preview} ?readonly=${handlers.readOnly}></slicc-dip>`;
 }
 
 export function toolTail(message: Message, showThinking: boolean): boolean {

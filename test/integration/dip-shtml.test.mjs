@@ -854,11 +854,18 @@ test('every case of the shared fence corpus renders the dips the agent accepts',
       const id = `fence-${at}`;
       await window.post(id, item.parts);
       const reply = window.chatPart(`[data-id="${id}"]`);
-      const dips = [...reply.querySelectorAll('slicc-dip')];
+      const dips = [...reply.querySelectorAll('slicc-dip, .dip-place')];
+      const code = reply.querySelectorAll(
+        'pre.code:is([data-lang="shtml"], [data-lang="shtml=composer"], [data-lang="shtml=toolbar"])'
+      );
       found.push({
         name: item.name,
-        count: dips.length + reply.querySelectorAll('pre.code[data-lang="shtml"]').length,
-        dips: dips.map((dip) => ({ index: dip.index, source: dip.source })),
+        count: dips.length + code.length,
+        dips: dips.map((dip) => ({
+          index: Number(dip.dataset.dip),
+          surface: dip.surface ?? dip.dataset.dipSurface,
+          source: dip.source,
+        })),
       });
       await window.drop(id);
     }

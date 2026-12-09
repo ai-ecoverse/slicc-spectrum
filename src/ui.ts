@@ -9,6 +9,7 @@ import { SliccChat } from './app/chat.ts';
 import { SliccComposer } from './app/composer.ts';
 import { SliccConfirm, SliccPrompt } from './app/confirm.ts';
 import { SliccDip } from './app/dip.ts';
+import { SliccDipToolbar } from './app/dip-toolbar.ts';
 import { SliccFiles, SliccFileView } from './app/files.ts';
 import { SliccFollow } from './app/follow.ts';
 import { SliccFreezer } from './app/freezer.ts';
@@ -115,6 +116,7 @@ const elements: Record<string, CustomElementConstructor> = {
   'slicc-freezer-import': SliccFreezerImport,
   'slicc-sprinkle': SliccSprinkle,
   'slicc-dip': SliccDip,
+  'slicc-dip-toolbar': SliccDipToolbar,
   'slicc-lucide': SliccLucide,
   'slicc-tray': SliccTray,
   'slicc-live': SliccLive,

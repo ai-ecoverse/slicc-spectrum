@@ -137,3 +137,106 @@ mark {
   border-radius: 2px;
   padding: 0 2px;
 }
+body.sprinkle-composer,
+body.sprinkle-menu {
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+}
+body.sprinkle-composer {
+  gap: var(--s2-spacing-100);
+  padding: 2px;
+}
+body.sprinkle-menu {
+  gap: 2px;
+  padding: var(--s2-spacing-50);
+}
+:is(.sprinkle-composer, .sprinkle-menu) :is(h1, h2, h3, h4, p) {
+  margin: 0;
+}
+.sprinkle-composer :is(h1, h2, h3) {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.sprinkle-composer p {
+  color: var(--s2-content-secondary);
+  line-height: 1.5;
+}
+:is(.sprinkle-composer, .sprinkle-menu) button:not([class]) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  height: auto;
+  text-align: start;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.sprinkle-composer button:not([class]) {
+  min-height: 44px;
+  padding: var(--s2-spacing-100) var(--s2-spacing-200);
+  border: 1px solid var(--s2-border-subtle);
+  border-radius: var(--s2-radius-l);
+  background: var(--s2-bg-layer-1);
+}
+.sprinkle-menu button:not([class]) {
+  min-height: 32px;
+  padding: 6px var(--s2-spacing-200);
+  border: 0;
+  border-radius: var(--s2-radius-default);
+  font-weight: 400;
+}
+.sprinkle-composer button:not([class]):hover {
+  border-color: var(--s2-border-default);
+  background: color-mix(in srgb, var(--s2-content-default) 5%, var(--s2-bg-layer-1));
+}
+.sprinkle-menu button:not([class]):hover {
+  background: color-mix(in srgb, var(--s2-content-default) 8%, transparent);
+}
+:is(.sprinkle-composer, .sprinkle-menu) button:not([class]):focus-visible {
+  outline: var(--swc-focus-indicator-thickness, 2px) solid var(--s2-border-focus);
+  outline-offset: 1px;
+}
+.sprinkle-menu button:not([class]):has(> svg.lucide) {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: var(--s2-spacing-100);
+  align-items: center;
+}
+.sprinkle-menu button:not([class]) > svg.lucide {
+  width: 16px;
+  height: 16px;
+  grid-row: 1 / span 2;
+}
+:is(.sprinkle-composer, .sprinkle-menu) button:not([class]) small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--s2-content-secondary);
+}
+.sprinkle-menu :is(h1, h2, h3, h4) {
+  padding: var(--s2-spacing-100) var(--s2-spacing-200) var(--s2-spacing-50);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--s2-content-secondary);
+}
+.sprinkle-menu hr {
+  width: 100%;
+  margin: var(--s2-spacing-50) 0;
+  border: 0;
+  border-top: 1px solid var(--s2-border-subtle);
+}
+.sprinkle-menu p {
+  padding: var(--s2-spacing-50) var(--s2-spacing-200);
+  color: var(--s2-content-secondary);
+  font-size: 12px;
+}
+@media (forced-colors: active) {
+  :is(.sprinkle-composer, .sprinkle-menu) button:not([class]) {
+    border: 1px solid ButtonText;
+  }
+}
