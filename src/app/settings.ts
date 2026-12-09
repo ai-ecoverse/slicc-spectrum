@@ -878,6 +878,7 @@ export class SliccSettings extends ThemedElement {
   }
 
   #cancelled = new Set<string>();
+  #turningOn = new Set<string>();
 
   #busy(id: string, on: boolean): void {
     const rest = [...this.pending].filter((candidate) => candidate !== id);
@@ -1891,6 +1892,7 @@ export class SliccSettings extends ThemedElement {
     return (
       account.status === 'signing-in' ||
       (signsIn(account) &&
+        !this.#turningOn.has(account.id) &&
         account.auth !== 'api-key' &&
         account.status !== 'connected' &&
         this.entering !== account.id &&
@@ -1905,8 +1907,17 @@ export class SliccSettings extends ThemedElement {
       data-action="enable-server"
       accessible-label=${`Turn on ${account.provider}`}
       ?pending=${this.pending.has(account.id)}
-      @click=${() => this.connect(account.id)}
+      @click=${() => this.#enable(account)}
     >Turn on</swc-button>`;
+  }
+
+  async #enable(account: Account): Promise<void> {
+    this.#turningOn.add(account.id);
+    try {
+      await this.connect(account.id);
+    } finally {
+      this.#turningOn.delete(account.id);
+    }
   }
 
   #turnOff(account: Account): TemplateResult {

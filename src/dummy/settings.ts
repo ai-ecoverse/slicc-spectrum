@@ -314,16 +314,16 @@ export class DummySettings extends Emitter<SettingsEvents> implements SettingsPo
   async #turnOn(account: Account): Promise<boolean> {
     await this.#clock.sleep(10);
     this.#set(account.id, { state: 'connecting' });
-    void this.#clock
-      .sleep(20)
-      .then(() =>
-        this.#set(
-          account.id,
-          account.auth === 'oauth'
-            ? { state: 'needs-auth' }
-            : { status: 'connected', state: 'connected' }
-        )
+    void this.#clock.sleep(20).then(() => {
+      const now = this.#accounts.find((candidate) => candidate.id === account.id);
+      if (now?.state !== 'connecting') return;
+      this.#set(
+        account.id,
+        account.auth === 'oauth'
+          ? { state: 'needs-auth' }
+          : { status: 'connected', state: 'connected' }
       );
+    });
     return true;
   }
 

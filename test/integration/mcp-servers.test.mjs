@@ -656,6 +656,71 @@ test('Turn on is pending while the call runs and never reads as signing in', asy
   assert.deepEqual(page.errors, []);
 });
 
+test('Turn on never reads as signing in, even when connect resolves after the server has moved on', async (t) => {
+  const page = await open(t, { mcp: 'states' });
+  await page.until(() => !!window.row('mcp:juniper'));
+  await page.evaluate(() => {
+    const { settings } = window.model;
+    const real = settings.connect.bind(settings);
+    settings.connect = async (...args) => {
+      await real(...args);
+      await new Promise((resolve) => {
+        window.release = resolve;
+      });
+    };
+    return true;
+  });
+  await click(page, '.account[data-id="mcp:juniper"] [data-action=enable-server]');
+  await page.until(() => window.account('mcp:juniper').state === 'needs-auth');
+  await page.until(
+    () =>
+      window.row('mcp:juniper').querySelector('swc-status-light').textContent.trim() ===
+      'Needs sign-in'
+  );
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      label: window.row('mcp:juniper').querySelector('swc-status-light').textContent.trim(),
+      cancel: !!window.row('mcp:juniper').querySelector('[data-action=cancel-sign-in]'),
+      busy: window.$('slicc-app', 'slicc-dock', 'slicc-settings').busyReason,
+      waiting: typeof window.release,
+    })),
+    { label: 'Needs sign-in', cancel: false, busy: null, waiting: 'function' }
+  );
+  await page.evaluate(() => {
+    window.release();
+    return true;
+  });
+  await page.until(
+    () => !window.row('mcp:juniper').querySelector('[data-action=connect]')?.hasAttribute('pending')
+  );
+  assert.deepEqual((await pluginRow(page, 'mcp:juniper')).buttons, ['connect', 'disable-server']);
+  assert.deepEqual(page.errors, []);
+});
+
+test('Turn off while the server is still connecting keeps it off', async (t) => {
+  const page = await open(t, { mcp: 'states', delay: '40' });
+  await page.until(() => !!window.row('mcp:kelp'));
+  await click(page, '.account[data-id="mcp:kelp"] [data-action=disable-server]');
+  await page.until(() => !!window.row('mcp:kelp').querySelector('[data-action=enable-server]'));
+  await click(page, '.account[data-id="mcp:kelp"] [data-action=enable-server]');
+  await page.until(() => window.account('mcp:kelp').state === 'connecting');
+  await click(page, '.account[data-id="mcp:kelp"] [data-action=disable-server]');
+  await page.until(() => window.account('mcp:kelp').state === 'disabled');
+  await page.evaluate(() => new Promise((resolve) => setTimeout(() => resolve(true), 1200)));
+  assert.deepEqual(
+    await page.evaluate(() =>
+      (({ status, state }) => ({ status, state }))(window.account('mcp:kelp'))
+    ),
+    { status: 'disconnected', state: 'disabled' }
+  );
+  assert.deepEqual(await pluginRow(page, 'mcp:kelp'), {
+    label: 'Off',
+    identity: 'kelp.example · From the plugin tidewater',
+    buttons: ['enable-server'],
+  });
+  assert.deepEqual(page.errors, []);
+});
+
 test('a failed Turn on shows the agent’s message in the row and keeps Turn on', async (t) => {
   const page = await open(t, { mcp: 'states' });
   await page.until(() => !!window.row('mcp:juniper'));
