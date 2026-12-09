@@ -10,6 +10,7 @@ import { css, html, nothing, type TemplateResult } from 'lit';
 import type { FollowLink, FollowState, SliccModel } from '../model/types.ts';
 import { ModelElement, shared } from './base.ts';
 import { confirm } from './confirm.ts';
+import { quietTip, wakeTip } from './popover-tip.ts';
 
 export type FollowVariant = 'info' | 'positive' | 'notice' | 'negative' | 'neutral';
 
@@ -287,7 +288,7 @@ export class SliccFollow extends ModelElement {
         <swc-status-light size="s" variant=${light.variant}><span class="text">${light.text}</span></swc-status-light>
       </swc-action-button>
       <swc-tooltip for="chip" placement="bottom">${light.text}</swc-tooltip>
-      <swc-popover for="chip" placement="bottom-end" accessible-label=${light.text}>
+      <swc-popover for="chip" placement="bottom-end" accessible-label=${light.text} @swc-open=${quietTip} @swc-after-close=${wakeTip}>
         <div class="panel">
           <h2>${light.text}</h2>
           ${

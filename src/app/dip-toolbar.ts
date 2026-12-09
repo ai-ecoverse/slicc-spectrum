@@ -18,6 +18,7 @@ import {
   toolTitle,
 } from './dip-places.ts';
 import { onWatch, watchOnly } from './follow.ts';
+import { quietTip, wakeTip } from './popover-tip.ts';
 
 type Toggle = HTMLElement & { open: boolean; updateComplete: Promise<boolean> };
 
@@ -204,7 +205,8 @@ export class SliccDipToolbar extends ModelElement {
     popover.open = false;
   }
 
-  #show(key: string): void {
+  #show(event: Event, key: string): void {
+    quietTip(event);
     this.#tool = key;
     this.requestUpdate();
   }
@@ -221,7 +223,7 @@ export class SliccDipToolbar extends ModelElement {
     const id = this.#id(key);
     return html`<swc-action-button id=${id} size="s" quiet data-action="toolbar-dip" data-toolbar-dip=${key} accessible-label=${title}><slicc-lucide slot="icon" name=${dipIcon(dip.source)}></slicc-lucide></swc-action-button>
       <swc-tooltip for=${id} placement="bottom">${title}</swc-tooltip>
-      <swc-popover for=${id} placement="bottom-start" accessible-label=${title} data-tool=${key} @swc-open=${() => this.#show(key)} @swc-after-open=${this.#opened} @swc-close=${() => this.#hide(key)}>
+      <swc-popover for=${id} placement="bottom-start" accessible-label=${title} data-tool=${key} @swc-open=${(event: Event) => this.#show(event, key)} @swc-after-open=${this.#opened} @swc-close=${() => this.#hide(key)} @swc-after-close=${wakeTip}>
         ${
           this.#tool === key
             ? html`<div class="tool-menu" data-tool-menu=${key}>
@@ -252,7 +254,7 @@ export class SliccDipToolbar extends ModelElement {
     const label = `Tools from ${name}, ${tools.length}`;
     return html`<swc-action-button id="tools" size="s" quiet data-action="toolbar-dips" accessible-label=${label}><slicc-lucide slot="icon" name=${dipToolIcon}></slicc-lucide></swc-action-button>
       <swc-tooltip for="tools" placement="bottom">${label}</swc-tooltip>
-      <swc-popover for="tools" placement="bottom-start" accessible-label=${`Tools from ${name}`} data-tool=${stacked} @swc-open=${() => this.#show(stacked)} @swc-after-open=${this.#opened} @swc-close=${() => this.#hide(stacked)}>
+      <swc-popover for="tools" placement="bottom-start" accessible-label=${`Tools from ${name}`} data-tool=${stacked} @swc-open=${(event: Event) => this.#show(event, stacked)} @swc-after-open=${this.#opened} @swc-close=${() => this.#hide(stacked)} @swc-after-close=${wakeTip}>
         ${this.#tool === stacked ? html`<div class="tool-stack">${tools.map((dip) => this.#section(dip))}</div>` : nothing}
       </swc-popover>`;
   }
