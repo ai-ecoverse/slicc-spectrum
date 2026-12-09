@@ -446,6 +446,42 @@
       "parts": ["```shtml=composer\n<b>a</b>"],
       "count": 1,
       "dips": []
+    },
+    {
+      "name": "a backslash escape in the surface",
+      "parts": ["```shtml\\=toolbar\n<b>a</b>\n```"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "surface": "toolbar",
+          "source": "<b>a</b>"
+        }
+      ]
+    },
+    {
+      "name": "a named character reference in the surface",
+      "parts": ["```shtml&equals;composer\n<b>a</b>\n```"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "surface": "composer",
+          "source": "<b>a</b>"
+        }
+      ]
+    },
+    {
+      "name": "a backslash before a letter is not an escape, so the fence is code",
+      "parts": ["~~~s\\html=composer\n<b>a</b>\n~~~\n\n```shtml\n<b>b</b>\n```"],
+      "count": 1,
+      "dips": [
+        {
+          "index": 0,
+          "surface": "inline",
+          "source": "<b>b</b>"
+        }
+      ]
     }
   ]
 }
