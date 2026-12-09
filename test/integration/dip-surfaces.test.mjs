@@ -131,6 +131,18 @@ async function patch(page) {
         button.querySelector('slicc-lucide').name,
       ]);
     window.popover = () => window.bar('swc-popover[data-tool]');
+    window.opened = () =>
+      [
+        ...(window
+          .$('slicc-app', 'slicc-dip-toolbar')
+          ?.shadowRoot.querySelectorAll('swc-popover') ?? []),
+      ]
+        .filter(
+          (popover) =>
+            popover.open ||
+            popover.shadowRoot?.querySelector('.swc-Popover')?.matches(':popover-open')
+        )
+        .map((popover) => popover.dataset.tool);
     return true;
   });
 }
@@ -873,6 +885,80 @@ test('on a tablet or phone, two or more toolbar dips share one Tools button that
   assert.deepEqual(
     await page.evaluate((fits) => new Function(`return (${fits})()`)(), fits.toString()),
     { fits: true, view: false }
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('an open toolbar dropdown closes when a newer block with its title replaces it or the cone changes, and is never left empty', async (t) => {
+  const page = await open(t);
+  await page.evaluate(
+    (first, other, desk, board) =>
+      window
+        .post('tool-r1', [first])
+        .then(() => window.post('tool-r3', [other]))
+        .then(() => window.post('tool-rh', [desk], 'done', 'cone-harbor'))
+        .then(() => window.post('tool-rb', [board], 'done', 'cone-harbor')),
+    fence('shtml=toolbar', tools()),
+    fence('shtml=toolbar', tools('Tides', 'waves')),
+    fence('shtml=toolbar', tools('Forecast desk', 'cloud-sun')),
+    fence('shtml=toolbar', tools('Harbor board', 'ship'))
+  );
+  await page.until(() => window.tools().length === 2);
+  await tap(page, 'window.bar(\'[data-toolbar-dip="cone-sliccy/tool-r1/0"]\')');
+  await loaded(page, 'tool');
+  assert.deepEqual(await page.evaluate(() => window.opened()), ['cone-sliccy/tool-r1/0']);
+  await page.evaluate(
+    (text) => window.post('tool-r2', [text]),
+    fence('shtml=toolbar', tools('Harbor tools', 'anchor'))
+  );
+  await page.until(() => window.tools()[0]?.[0] === 'cone-sliccy/tool-r2/0');
+  await page.until(() => window.opened().length === 0);
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      tools: window.tools().map(([key]) => key),
+      menu: !!window.bar('.tool-menu'),
+      old: window.placed('tool-r1').state,
+    })),
+    { tools: ['cone-sliccy/tool-r2/0', 'cone-sliccy/tool-r3/0'], menu: false, old: 'past' }
+  );
+  await tap(page, 'window.bar(\'[data-toolbar-dip="cone-sliccy/tool-r2/0"]\')');
+  await loaded(page, 'tool');
+  assert.equal(
+    await page.evaluate(() => window.bar('.tool-menu').dataset.toolMenu),
+    'cone-sliccy/tool-r2/0'
+  );
+  await page.evaluate(() => {
+    window.model.agent.select('cone-harbor');
+    return true;
+  });
+  await page.until(() => window.tools()[0]?.[0] === 'cone-harbor/tool-rh/0');
+  await page.until(() => window.opened().length === 0);
+  assert.equal(await page.evaluate(() => !!window.bar('.tool-menu')), false);
+  await resize(page, 420);
+  await page.evaluate(() => {
+    window.model.agent.select('cone-sliccy');
+    return true;
+  });
+  await page.until(() => window.tools()[0]?.[1] === 'Tools from sliccy, 2');
+  await tap(page, 'window.bar(\'[data-action="toolbar-dips"]\')');
+  await loaded(page, 'section:cone-sliccy/tool-r2/0');
+  assert.deepEqual(await page.evaluate(() => window.opened()), ['all']);
+  await page.evaluate(() => {
+    window.model.agent.select('cone-harbor');
+    return true;
+  });
+  await page.until(() => window.tools()[0]?.[1] === 'Tools from harbor, 2');
+  await page.until(() => window.opened().length === 0);
+  assert.equal(await page.evaluate(() => !!window.bar('.tool-stack')), false);
+  await tap(page, 'window.bar(\'[data-action="toolbar-dips"]\')');
+  await loaded(page, 'section:cone-harbor/tool-rh/0');
+  assert.deepEqual(
+    await page.evaluate(() =>
+      [...window.bar('.tool-stack').querySelectorAll('.tool-section')].map(
+        (section) => section.dataset.toolMenu
+      )
+    ),
+    ['cone-harbor/tool-rh/0', 'cone-harbor/tool-rb/0']
   );
   assert.deepEqual(page.errors, []);
 });

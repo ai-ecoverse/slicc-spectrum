@@ -1,7 +1,9 @@
 import '@adobe/spectrum-wc/components/action-button/swc-action-button.js';
 import '@adobe/spectrum-wc/components/popover/swc-popover.js';
 import '@adobe/spectrum-wc/components/tooltip/swc-tooltip.js';
-import { css, html, nothing, type TemplateResult } from 'lit';
+import { css, html, nothing, type PropertyValues, type TemplateResult } from 'lit';
+import { keyed } from 'lit/directives/keyed.js';
+import { repeat } from 'lit/directives/repeat.js';
 import type { Message, SliccModel } from '../model/types.ts';
 import { ModelElement, shared } from './base.ts';
 import { dipTitle } from './dip.ts';
@@ -127,6 +129,18 @@ export class SliccDipToolbar extends ModelElement {
   #away = new DipAway();
   #tool: string | null = null;
   #shown = '';
+  #ids = new Map<string, string>();
+
+  protected willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    if (changed.has('agent')) this.#tool = null;
+  }
+
+  #id(key: string): string {
+    const found = this.#ids.get(key) ?? `tool-${this.#ids.size}`;
+    this.#ids.set(key, found);
+    return found;
+  }
 
   protected subscribe(model: SliccModel): Array<() => void> {
     this.#away = awayOf(this) ?? this.#away;
@@ -201,10 +215,10 @@ export class SliccDipToolbar extends ModelElement {
     this.requestUpdate();
   }
 
-  #button(dip: PlacedDip, at: number): TemplateResult {
+  #button(dip: PlacedDip): TemplateResult {
     const key = placeKey(dip);
     const title = dipTitle(dip.source, toolTitle);
-    const id = `tool-${at}`;
+    const id = this.#id(key);
     return html`<swc-action-button id=${id} size="s" quiet data-action="toolbar-dip" data-toolbar-dip=${key} accessible-label=${title}><slicc-lucide slot="icon" name=${dipIcon(dip.source)}></slicc-lucide></swc-action-button>
       <swc-tooltip for=${id} placement="bottom">${title}</swc-tooltip>
       <swc-popover for=${id} placement="bottom-start" accessible-label=${title} data-tool=${key} @swc-open=${() => this.#show(key)} @swc-after-open=${this.#opened} @swc-close=${() => this.#hide(key)}>
@@ -245,13 +259,15 @@ export class SliccDipToolbar extends ModelElement {
 
   render(): TemplateResult | typeof nothing {
     const tools = placedTools(this.model, this.agent, this.#away);
-    this.#shown = tools.map(placeKey).join(' ');
+    const keys = tools.map(placeKey);
+    this.#shown = keys.join(' ');
+    const stack = this.compact && tools.length > 1;
+    if (this.#tool && !(stack ? [stacked] : keys).includes(this.#tool)) this.#tool = null;
     if (!tools.length) return nothing;
     const name = this.model?.agent.list().find((agent) => agent.id === this.agent)?.name ?? '';
-    const buttons =
-      this.compact && tools.length > 1
-        ? this.#stack(tools, name)
-        : tools.map((dip, at) => this.#button(dip, at));
+    const buttons = stack
+      ? keyed(this.agent, this.#stack(tools, name))
+      : repeat(tools, placeKey, (dip) => this.#button(dip));
     return html`<div class="tools" role="group" aria-label=${`Tools from ${name}`}>${buttons}</div>`;
   }
 }
