@@ -542,6 +542,17 @@ export const serverStates: Account[] = [
   serverRow('glacier', { state: 'disabled' }),
   serverRow('hollow', { identity: '', url: undefined, state: 'refused' }),
   serverRow('inlet', { url: undefined, state: 'refused' }),
+  serverRow('juniper', {
+    auth: 'oauth',
+    store: 'vault',
+    state: 'disabled',
+    origin: { kind: 'plugin', name: 'tidewater' },
+  }),
+  serverRow('kelp', {
+    status: 'connected',
+    state: 'connected',
+    origin: { kind: 'plugin', name: 'tidewater' },
+  }),
 ];
 
 export const dualAccount: Account = {

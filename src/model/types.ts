@@ -567,6 +567,11 @@ export interface ConnectOptions {
   method: 'sign-in' | 'key';
 }
 
+export interface AccountOrigin {
+  kind: 'plugin';
+  name: string;
+}
+
 export interface Account {
   id: string;
   provider: string;
@@ -586,6 +591,7 @@ export interface Account {
   url?: string;
   signIn?: AccountSignIn;
   state?: McpState;
+  origin?: AccountOrigin;
 }
 
 export interface AccountField {

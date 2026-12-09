@@ -285,6 +285,8 @@ export class DummySettings extends Emitter<SettingsEvents> implements SettingsPo
     key: boolean
   ): Promise<boolean> {
     const account = this.#accounts.find((candidate) => candidate.id === id);
+    if (account?.origin?.kind === 'plugin' && account.state === 'disabled')
+      return this.#turnOn(account);
     const local = account?.auth === 'local';
     const window = !!account && account.auth !== 'api-key' && !local && !key;
     if (window && !(await this.#signIn(account))) return false;
@@ -305,6 +307,22 @@ export class DummySettings extends Emitter<SettingsEvents> implements SettingsPo
       identity: identity(id, account, fields, key),
       ...(account?.state ? { state: 'connected' as const } : {}),
       ...kept(account?.fields, fields),
+    });
+    return true;
+  }
+
+  async #turnOn(account: Account): Promise<boolean> {
+    await this.#clock.sleep(10);
+    this.#set(account.id, { state: 'connecting' });
+    void this.#clock.sleep(20).then(() => {
+      const now = this.#accounts.find((candidate) => candidate.id === account.id);
+      if (now?.state !== 'connecting') return;
+      this.#set(
+        account.id,
+        account.auth === 'oauth'
+          ? { state: 'needs-auth' }
+          : { status: 'connected', state: 'connected' }
+      );
     });
     return true;
   }
@@ -343,7 +361,12 @@ export class DummySettings extends Emitter<SettingsEvents> implements SettingsPo
 
   disconnect(id: string): void {
     const account = this.#accounts.find((candidate) => candidate.id === id);
-    const state = account?.auth === 'oauth' ? 'needs-auth' : 'needs-secret';
+    const state =
+      account?.origin?.kind === 'plugin'
+        ? 'disabled'
+        : account?.auth === 'oauth'
+          ? 'needs-auth'
+          : 'needs-secret';
     this.#set(id, { status: 'disconnected', ...(account?.state ? { state } : {}) });
   }
 }

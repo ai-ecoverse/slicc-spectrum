@@ -89,6 +89,7 @@ const accountStatus = {
   'needs-token': ['neutral', 'Needs a token'],
   failed: ['negative', 'Couldn’t connect'],
   disabled: ['neutral', 'Disabled'],
+  off: ['neutral', 'Off'],
   refused: ['negative', 'Refused'],
   removing: ['info', 'Removing…'],
 } as const;
@@ -249,6 +250,13 @@ const popup = (account: Account) => account.group === 'mcp' && account.auth === 
 const signsIn = (account: Account) =>
   account.group !== 'mcp' ||
   !(account.auth === 'local' || account.state === 'disabled' || account.state === 'refused');
+
+const plugin = (account: Account) => account.origin?.kind === 'plugin';
+
+const turnsOn = (account: Account) => plugin(account) && account.state === 'disabled';
+
+const turnsOff = (account: Account) =>
+  account.group === 'mcp' && plugin(account) && account.state !== 'disabled';
 
 const dual = (account: Account) => account.auth === 'oauth' && account.secret === 'api-key';
 
@@ -531,6 +539,9 @@ export class SliccSettings extends ThemedElement {
       }
       [data-group='mcp'] .actions {
         justify-content: flex-end;
+      }
+      [data-group='mcp'] .account > swc-button {
+        justify-self: end;
       }
       .notes {
         grid-column: 1 / -1;
@@ -867,6 +878,7 @@ export class SliccSettings extends ThemedElement {
   }
 
   #cancelled = new Set<string>();
+  #turningOn = new Set<string>();
 
   #busy(id: string, on: boolean): void {
     const rest = [...this.pending].filter((candidate) => candidate !== id);
@@ -1879,14 +1891,54 @@ export class SliccSettings extends ThemedElement {
   #signingIn(account: Account): boolean {
     return (
       account.status === 'signing-in' ||
-      (account.auth !== 'api-key' &&
+      (signsIn(account) &&
+        !this.#turningOn.has(account.id) &&
+        account.auth !== 'api-key' &&
         account.status !== 'connected' &&
         this.entering !== account.id &&
         this.pending.has(account.id))
     );
   }
 
+  #turnOn(account: Account): TemplateResult {
+    return html`<swc-button
+      size="m"
+      variant="secondary"
+      data-action="enable-server"
+      accessible-label=${`Turn on ${account.provider}`}
+      ?pending=${this.pending.has(account.id)}
+      @click=${() => this.#enable(account)}
+    >Turn on</swc-button>`;
+  }
+
+  async #enable(account: Account): Promise<void> {
+    this.#turningOn.add(account.id);
+    try {
+      await this.connect(account.id);
+    } finally {
+      this.#turningOn.delete(account.id);
+    }
+  }
+
+  #turnOff(account: Account): TemplateResult {
+    return html`<swc-button
+      size="m"
+      variant="secondary"
+      data-action="disable-server"
+      accessible-label=${`Turn off ${account.provider}`}
+      @click=${() => this.#disable(account)}
+    >Turn off</swc-button>`;
+  }
+
+  #disable(account: Account): void {
+    if (this.#signingIn(account)) this.#stopSigningIn(account);
+    if (this.entering === account.id) this.#cancel();
+    if (this.failure?.id === account.id) this.failure = null;
+    this.model?.settings.disconnect(account.id);
+  }
+
   #action(account: Account): TemplateResult | typeof nothing {
+    if (turnsOn(account)) return this.#turnOn(account);
     if (!signsIn(account)) return nothing;
     if (this.#signingIn(account) && this.model?.settings.cancel) {
       return html`<swc-button
@@ -1898,6 +1950,7 @@ export class SliccSettings extends ThemedElement {
       >Cancel</swc-button>`;
     }
     if (account.status === 'connected') {
+      if (turnsOff(account)) return nothing;
       return html`<swc-button
         size="m"
         variant="secondary"
@@ -1929,6 +1982,7 @@ export class SliccSettings extends ThemedElement {
     if (account.status === 'connected' && account.blocked) return 'unreachable';
     if (account.status === 'expired' && account.auth === 'api-key') return 'rejected';
     if (popup(account) && account.status === 'expired') return 'sign-in-expired';
+    if (turnsOn(account)) return 'off';
     const server = account.state && serverStatus[account.state];
     if (server) return server;
     if (popup(account) && account.status === 'disconnected') return 'needs-sign-in';
@@ -1946,13 +2000,14 @@ export class SliccSettings extends ThemedElement {
             <span>${this.failure.message}</span>
           </div>`
         : nothing;
+    const lead = account.identity || plugin(account) ? ' · ' : '';
     return html`<div class="account" data-id=${account.id}>
       <span class="provider">${account.provider}</span>
-      <span class="identity">${account.identity}${
+      <span class="identity">${account.identity}${this.#origin(account)}${
         this.#inVault(account)
-          ? html`<span class="kept" data-store="vault">${account.identity ? ' · ' : ''}${kept(account)}</span>`
+          ? html`<span class="kept" data-store="vault">${lead}${kept(account)}</span>`
           : nothing
-      }${this.#refusedNote(account)}</span>
+      }${this.#refusedNote(account, lead)}</span>
       <swc-status-light class="state" variant=${variant}>${label}</swc-status-light>
       ${this.#actions(account)}
     </div>
@@ -1962,10 +2017,15 @@ export class SliccSettings extends ThemedElement {
     ${this.adding?.id === account.id ? nothing : html`${this.#key(account)}${this.#otherKey(account)}${failure}`}`;
   }
 
-  #refusedNote(account: Account): TemplateResult | typeof nothing {
+  #origin(account: Account): TemplateResult | typeof nothing {
+    if (!plugin(account)) return nothing;
+    return html`<span data-origin="plugin">${account.identity ? ' · ' : ''}From the plugin ${account.origin?.name}</span>`;
+  }
+
+  #refusedNote(account: Account, lead: string): TemplateResult | typeof nothing {
     if (account.state !== 'refused') return nothing;
     const reason = this.refusals[serverOf(account)]?.reason;
-    return html`<span data-refusal>${account.identity ? ' · ' : ''}${reason ? sentence(reason) : refusedEntry}</span>`;
+    return html`<span data-refusal>${lead}${reason ? sentence(reason) : refusedEntry}</span>`;
   }
 
   #otherKey(account: Account): TemplateResult | typeof nothing {
@@ -1977,8 +2037,9 @@ export class SliccSettings extends ThemedElement {
   #actions(account: Account): TemplateResult | typeof nothing {
     const moved = account.status === 'connected' ? this.#moved(account) : null;
     const removable = this.#removable(account);
-    if (!moved && !removable) return this.#action(account);
-    return html`<div class="actions">${moved ? this.#reconnect(account, moved) : nothing}${this.#action(account)}${removable ? this.#removeButton(account) : nothing}</div>`;
+    const off = turnsOff(account);
+    if (!moved && !removable && !off) return this.#action(account);
+    return html`<div class="actions">${moved ? this.#reconnect(account, moved) : nothing}${this.#action(account)}${removable ? this.#removeButton(account) : nothing}${off ? this.#turnOff(account) : nothing}</div>`;
   }
 
   #reconnect(account: Account, url: string): TemplateResult {
@@ -1995,6 +2056,7 @@ export class SliccSettings extends ThemedElement {
 
   #removable(account: Account): boolean {
     const settings = this.model?.settings;
+    if (plugin(account)) return false;
     if (account.group === 'mcp') return !!settings?.removeServer;
     return !!this.#offered() && !!settings?.remove;
   }
