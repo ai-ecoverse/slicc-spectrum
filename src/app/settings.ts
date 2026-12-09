@@ -255,6 +255,9 @@ const plugin = (account: Account) => account.origin?.kind === 'plugin';
 
 const turnsOn = (account: Account) => plugin(account) && account.state === 'disabled';
 
+const turnsOff = (account: Account) =>
+  account.group === 'mcp' && plugin(account) && account.state !== 'disabled';
+
 const dual = (account: Account) => account.auth === 'oauth' && account.secret === 'api-key';
 
 const modelSignIn = (account: Account) => account.group !== 'mcp' && account.auth === 'oauth';
@@ -1906,6 +1909,23 @@ export class SliccSettings extends ThemedElement {
     >Turn on</swc-button>`;
   }
 
+  #turnOff(account: Account): TemplateResult {
+    return html`<swc-button
+      size="m"
+      variant="secondary"
+      data-action="disable-server"
+      accessible-label=${`Turn off ${account.provider}`}
+      @click=${() => this.#disable(account)}
+    >Turn off</swc-button>`;
+  }
+
+  #disable(account: Account): void {
+    if (this.#signingIn(account)) this.#stopSigningIn(account);
+    if (this.entering === account.id) this.#cancel();
+    if (this.failure?.id === account.id) this.failure = null;
+    this.model?.settings.disconnect(account.id);
+  }
+
   #action(account: Account): TemplateResult | typeof nothing {
     if (turnsOn(account)) return this.#turnOn(account);
     if (!signsIn(account)) return nothing;
@@ -1919,6 +1939,7 @@ export class SliccSettings extends ThemedElement {
       >Cancel</swc-button>`;
     }
     if (account.status === 'connected') {
+      if (turnsOff(account)) return nothing;
       return html`<swc-button
         size="m"
         variant="secondary"
@@ -2005,8 +2026,9 @@ export class SliccSettings extends ThemedElement {
   #actions(account: Account): TemplateResult | typeof nothing {
     const moved = account.status === 'connected' ? this.#moved(account) : null;
     const removable = this.#removable(account);
-    if (!moved && !removable) return this.#action(account);
-    return html`<div class="actions">${moved ? this.#reconnect(account, moved) : nothing}${this.#action(account)}${removable ? this.#removeButton(account) : nothing}</div>`;
+    const off = turnsOff(account);
+    if (!moved && !removable && !off) return this.#action(account);
+    return html`<div class="actions">${moved ? this.#reconnect(account, moved) : nothing}${this.#action(account)}${removable ? this.#removeButton(account) : nothing}${off ? this.#turnOff(account) : nothing}</div>`;
   }
 
   #reconnect(account: Account, url: string): TemplateResult {
