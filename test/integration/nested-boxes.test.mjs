@@ -123,3 +123,34 @@ test('a run under a timed-out request is set off by space, not by a rule that lo
   assert.deepEqual(new Set(runs), new Set(['none']));
   assert.deepEqual(page.errors, []);
 });
+
+test('a code block in an opened scoop report keeps the chat’s code box', async (t) => {
+  const page = await chrome.page(t);
+  await page.goto(`/ui/?${new URLSearchParams({ delay: '0', color: 'light' })}`);
+  await page.until(() => window.ready === true);
+  await page.until(() => window.$('slicc-app', 'slicc-dock')?.api.panels.length > 0);
+  await page.evaluate(() => window.model.agent.select('cone-harbor'));
+  await page.until(() => !!window.chatPart('details.lick[data-id=m-h6]'));
+  const seen = await page.evaluate(async () => {
+    const lick = window.chatPart('details.lick[data-id=m-h6]');
+    lick.open = true;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const code = lick.querySelector('.report .text pre');
+    const style = getComputedStyle(code);
+    return {
+      text: code.textContent.trim(),
+      start: style.borderLeftStyle,
+      background: style.backgroundColor,
+      padding: style.paddingLeft,
+      radius: style.borderTopLeftRadius,
+      report: getComputedStyle(lick.querySelector(':scope > .report')).borderTopStyle,
+    };
+  });
+  assert.equal(seen.text, 'wrangler deploy --env preview');
+  assert.equal(seen.start, 'solid');
+  assert.notEqual(seen.background, clear);
+  assert.notEqual(seen.padding, '0px');
+  assert.notEqual(seen.radius, '0px');
+  assert.equal(seen.report, 'solid');
+  assert.deepEqual(page.errors, []);
+});

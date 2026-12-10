@@ -1499,15 +1499,19 @@ export const messageCss = css`
     user-select: none;
   }
   .lick pre {
+    margin: 0 var(--swc-spacing-100) var(--swc-spacing-100);
+    max-block-size: calc(var(--swc-spacing-1000) * 2.5);
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .lick > pre,
+  .lick > .report > pre {
     margin: 0;
     padding: 0;
     border: 0;
     border-radius: 0;
     background: none;
-    max-block-size: calc(var(--swc-spacing-1000) * 2.5);
-    overflow: auto;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
   .lick > pre {
     padding: var(--swc-spacing-100) var(--swc-spacing-200) var(--swc-spacing-200);
