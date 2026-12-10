@@ -907,7 +907,7 @@ export class SliccSupport extends ModelElement {
           ? this.#enrollment(status)
           : threads.length
             ? html`<ul class="list">${threads.map((thread) => this.#row(thread))}</ul>`
-            : html`<p class="note" data-empty="none">No requests yet. Ask Adobe Support about anything that gets in your way.</p>`;
+            : html`<p class="note" data-empty="none">No requests yet.</p>`;
     const ready = status.state === 'ready' || status.state === 'offline';
     return html`<div class="bar" data-surface="support"><span class="heading" data-channel>${status.channel ?? 'Support'}</span><span class="spacer"></span>
         ${ready ? html`<swc-action-button size="s" quiet data-action="new-request" @click=${() => (this.open = newRequest)}><swc-icon-add slot="icon"></swc-icon-add>New request</swc-action-button>` : nothing}

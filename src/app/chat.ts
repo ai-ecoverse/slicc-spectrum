@@ -193,13 +193,6 @@ const failed = (message: Message): boolean =>
     ? message.status === 'error'
     : message.role === 'system' && message.kind === 'error';
 
-function empty(watch: string, seat: Seat | undefined, name: string): string {
-  if (watch) return 'No messages yet.';
-  return seat
-    ? `No messages yet. Say hello to ${name}.`
-    : `No messages yet. Ask ${name} something.`;
-}
-
 export function carriesFiles(event: DragEvent): boolean {
   const types = [...(event.dataTransfer?.types ?? [])];
   return types.includes('Files') && !types.includes(dipType);
@@ -1449,7 +1442,6 @@ export class SliccChat extends ThemedElement {
   #thread(
     items: Entry[],
     older: boolean,
-    blank: string,
     agent: Agent | undefined
   ): TemplateResult | typeof nothing {
     if (items.length)
@@ -1467,7 +1459,7 @@ export class SliccChat extends ThemedElement {
     if (!agent && this.agent)
       return html`<div class="empty" data-loading="disconnected"><swc-progress-circle size="m" indeterminate label="Waiting for the agent"></swc-progress-circle><span>The conversation shows up here once its agent connects.</span></div>`;
     if (older) return nothing;
-    return html`<div class="empty" data-empty>${blank}</div>`;
+    return html`<div class="empty" data-empty>No messages yet.</div>`;
   }
 
   render(): TemplateResult {
@@ -1515,7 +1507,7 @@ export class SliccChat extends ThemedElement {
         >
           <div class="column" @keydown=${this.#keys}>
             ${older}
-            ${this.#thread(items, older !== nothing, empty(watch, seat, agent?.name ?? 'the agent'), agent)}
+            ${this.#thread(items, older !== nothing, agent)}
           </div>
         </div>
         ${this.behind ? this.#latest(seen < 0 ? 0 : keys.length - 1 - seen) : nothing}

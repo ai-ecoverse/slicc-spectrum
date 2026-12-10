@@ -192,13 +192,13 @@ test('a rejected guest send shows its reason above the composer and keeps the dr
   assert.deepEqual(await forbidden(page), { calls: [] });
 });
 
-test('an expiring seat says when its link ends, and an empty chat says hello', async (t) => {
+test('an expiring seat says when its link ends, and an empty chat says it has no messages', async (t) => {
   const page = await open(t, { seat: 'expiring', history: 'none' });
   const shown = await page.evaluate(() => ({
     empty: window.part('[data-empty]').textContent,
     note: window.box('[data-seat-note]').textContent,
   }));
-  assert.equal(shown.empty, 'No messages yet. Say hello to sliccy.');
+  assert.equal(shown.empty, 'No messages yet.');
   assert.match(
     shown.note,
     /^The host reviews what you send before it reaches the agent\. Your link expires at \d{1,2}:\d{2}( ?[AP]M)?\.$/

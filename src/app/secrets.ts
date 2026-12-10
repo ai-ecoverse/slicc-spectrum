@@ -1716,7 +1716,7 @@ export class SliccSecrets extends ThemedElement {
             : html`<p class="muted" data-loading>Loading secrets…</p>`
           : current.secrets.length
             ? this.#secrets(vault, current, entries, devices, locked)
-            : html`<p data-empty>No secrets yet. Add one here, or enter the value when an agent or program asks for one.</p>`
+            : html`<p data-empty>No secrets yet. Agents and programs ask for a value when they need one.</p>`
       }
       ${this.#backup(vault, status)}
       ${this.#refused(current?.refused ?? [])}

@@ -246,8 +246,9 @@ test('an account switch signalled only through threads leaves the open request f
       window.parts('.message').length,
       !!window.part('.composer'),
       window.part('[data-account] .who').textContent,
+      window.part('[data-empty=none]').textContent,
     ]),
-    [0, false, 'Signed in as Ole Brandt, Quay Labs']
+    [0, false, 'Signed in as Ole Brandt, Quay Labs', 'No requests yet.']
   );
   assert.deepEqual(page.errors, []);
 });

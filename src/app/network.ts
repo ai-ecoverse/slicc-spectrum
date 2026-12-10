@@ -1857,8 +1857,7 @@ export class SliccNetwork extends ModelElement {
 
   #ways(status: NetworkStatus): TemplateResult {
     return reach({
-      intro:
-        'Install the SLICC extension, or run slicc on this computer. Either one reaches every site.',
+      intro: 'Install the SLICC extension, or run slicc on this computer.',
       extensionUrl: status.extensionUrl,
       copied: this.copied,
       uncopied: this.uncopied,
@@ -1868,10 +1867,10 @@ export class SliccNetwork extends ModelElement {
 
   #whole(status: NetworkStatus): TemplateResult {
     if (wholeWeb.has(routeOf(status))) {
-      return html`<details ?open=${this.#open.has('whole')} @toggle=${this.#open.details('whole')}><summary>${chevron}Other ways to reach the whole web</summary><div>${this.#ways(status)}</div></details>`;
+      return html`<details ?open=${this.#open.has('whole')} @toggle=${this.#open.details('whole')}><summary>${chevron}Other ways to reach every site</summary><div>${this.#ways(status)}</div></details>`;
     }
     return html`<section aria-labelledby="whole">
-      <h2 id="whole">Get the whole web</h2>
+      <h2 id="whole">Reach every site</h2>
       ${this.#ways(status)}
     </section>`;
   }
