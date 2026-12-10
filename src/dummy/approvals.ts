@@ -669,7 +669,7 @@ export class DummyApprovals extends Emitter<ApprovalsEvents> implements Approval
     const generation = this.#generation(id);
     const pastGeneration = this.past?.generation(id);
     await this.#time.sleep(10);
-    if (this.#fail) throw new Error('The kernel stopped waiting. Run the command again.');
+    if (this.#fail) throw new Error('The command stopped waiting for an answer. Run it again.');
     if (id === 'guest-late') throw new Error('Someone else already answered this.');
     if (this.#generation(id) !== generation) return;
     const approval = this.#approvals.find((item) => item.id === id);

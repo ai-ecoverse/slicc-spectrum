@@ -1160,7 +1160,7 @@ export function lick(message: LickMessage, handlers: Handlers, stamp = true): Te
   const head = html`${severity ? html`<span class="sr">${severities[severity].prefix}</span>` : nothing}
     ${outcome ? html`<span class="sr">${outcome}. </span>` : nothing}
     <span class="text" data-summary=${message.summary ? '' : nothing}>${message.summary || line}</span>
-    ${message.count && message.count > 1 ? html`<span class="times" title="Coalesced events">×${message.count}</span>` : nothing}`;
+    ${message.count && message.count > 1 ? html`<span class="times" title=${`Happened ${message.count} times`}>×${message.count}</span>` : nothing}`;
   const reaction = reactions(message, icon, label, outcome);
   const name = `${severity ? severities[severity].prefix : ''}${label} event`;
   const byline = html`<div class="meta">${severity ? html`<span class="severity-icon">${severities[severity].icon}</span>` : nothing}<span class="who">${message.title}</span>${stamp ? when(message.createdAt) : unseen(message.createdAt)}${runLink(message, handlers)}</div>`;
