@@ -58,11 +58,6 @@ export const status = `<!DOCTYPE html>
         <span class="name">Visual regression suite</span>
         <span class="meta">2 snapshots changed</span>
       </div>
-      <div class="row" style="--dot: var(--s2-positive, #2d9d78)">
-        <span class="dot"></span>
-        <span class="name">Staging</span>
-        <span class="meta">/health answered in 2 ms</span>
-      </div>
       <ul class="steps">
         <li><label><input type="checkbox" checked /> TTL fix merged</label></li>
         <li><label><input type="checkbox" /> Merge the retry pull request</label></li>
