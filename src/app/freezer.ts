@@ -327,7 +327,7 @@ export class SliccFreezer extends ModelElement {
   async #remove(cone: FrozenCone, trigger: HTMLElement): Promise<void> {
     const ok = await confirm({
       title: `Remove ${this.#named(cone)} from the Freezer?`,
-      body: 'Its working folders are deleted. The conversation stays in the session database. You can’t undo this.',
+      body: 'Its working folders are deleted. You can’t undo this.',
       action: 'Remove',
       variant: 'destructive',
       trigger,

@@ -2228,7 +2228,7 @@ export class SliccComposer extends ThemedElement {
           send-accessible-label="Send"
           attachment-scroll-prev-accessible-label="Show previous attachments"
           attachment-scroll-next-accessible-label="Show more attachments"
-          attachment-strip-accessible-label="Uploaded assets strip"
+          attachment-strip-accessible-label="Attachments"
           max-rows="10"
           placeholder=${`Message ${cone}`}
           .value=${live(this.value)}
@@ -2302,7 +2302,7 @@ export class SliccComposer extends ThemedElement {
           send-accessible-label=${busy ? 'Steer' : 'Send'}
           attachment-scroll-prev-accessible-label="Show previous attachments"
           attachment-scroll-next-accessible-label="Show more attachments"
-          attachment-strip-accessible-label="Uploaded assets strip"
+          attachment-strip-accessible-label="Attachments"
           max-rows="10"
           ?generating=${busy && !canSend}
           ?disabled=${!!held}

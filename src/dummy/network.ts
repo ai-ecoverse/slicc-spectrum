@@ -76,7 +76,7 @@ export function networkFixtures(scenario: NetworkScenario, now = Date.now()): Ne
     return {
       route: 'page',
       health: 'limited',
-      detail: 'The page fetch, limited by CORS.',
+      detail: 'Two sites refused requests from this page.',
       failures: [
         {
           url: 'https://api.tidewatch.example/v2/forecast?port=harbor',

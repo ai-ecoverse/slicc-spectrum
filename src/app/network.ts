@@ -70,7 +70,7 @@ const routes: Record<NetworkRoute | 'none', string> = {
   link: 'Through a linked device.',
   extension: 'Through the SLICC Chrome extension, which reaches every site.',
   tailnet: 'Through a Tailscale exit node, which reaches every site.',
-  page: 'Through this page’s own fetch. Sites that block cross-origin requests are out of reach.',
+  page: 'Straight from this page, which many sites refuse.',
   none: 'No route to the network.',
 };
 
@@ -131,7 +131,7 @@ const tailnetOnly: Record<NetworkRoute | 'none', string> = {
   link: 'Tailnet hosts only. Everything else goes through a linked device.',
   extension: 'Tailnet hosts only. Everything else goes through the SLICC extension.',
   tailnet: 'Everything goes through your tailnet.',
-  page: 'Tailnet hosts only. Everything else goes through this page’s fetch.',
+  page: 'Tailnet hosts only. Everything else goes straight from this page.',
   none: 'Tailnet hosts only. Nothing else is reachable.',
 };
 

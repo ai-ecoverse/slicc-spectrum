@@ -257,7 +257,7 @@ const licks: Array<[LickChannel, string, string, string | undefined, Partial<Mes
   [
     'session-reload',
     'Session restored',
-    'The page reloaded; 4 cones resumed from storage',
+    'The page reloaded and 4 cones picked up where they left off',
     undefined,
     {},
   ],
@@ -285,7 +285,7 @@ const licks: Array<[LickChannel, string, string, string | undefined, Partial<Mes
   ],
   ['bash', 'Job 3', 'npm run build exited with status 0 after 41 s', undefined, {}],
   ['jshd', 'collect.jsh', 'Script finished: 12 pull requests since v1.8.0', undefined, {}],
-  ['preview', 'Preview bridge', 'Connected from localhost:8787', undefined, {}],
+  ['preview', 'harbor preview', 'Connected from localhost:8787', undefined, {}],
   [
     'cherry',
     'Host page',
