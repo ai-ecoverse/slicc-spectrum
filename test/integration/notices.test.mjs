@@ -194,8 +194,8 @@ test('the storage and welcome notices call the product SLICC', async (t) => {
   assert.deepEqual(await words(await open(t, 'mixed'), ['storage', 'welcome']), [
     'Your files may be cleared',
     'This browser may clear SLICC’s files and chats when the disk runs low on space. Bookmarking this page makes that less likely.',
-    'Everything stays in this browser',
-    'SLICC keeps your files and chats on this computer. Nothing is uploaded unless you send it.',
+    'Come back to SLICC in this browser',
+    'Your files and chats aren’t in other browsers or on other computers. Clearing this browser’s data deletes them.',
   ]);
 });
 

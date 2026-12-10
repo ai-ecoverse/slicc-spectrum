@@ -23,8 +23,8 @@ export const noticeFixtures: Record<
   welcome: {
     id: 'welcome',
     tone: 'info',
-    title: 'Everything stays in this browser',
-    body: 'SLICC keeps your files and chats on this computer. Nothing is uploaded unless you send it.',
+    title: 'Come back to SLICC in this browser',
+    body: 'Your files and chats aren’t in other browsers or on other computers. Clearing this browser’s data deletes them.',
     actions: [],
   },
   backup: {
