@@ -1145,7 +1145,9 @@ export class SliccApp extends ThemedElement {
     const content =
       this.screen === 'phone'
         ? networkIcon[status.health]
-        : html`<swc-status-light size="s" variant=${variant}>Network${status.health === 'ok' ? nothing : html`<span class="state"> ${state.toLowerCase()}</span>`}</swc-status-light>`;
+        : status.health === 'ok'
+          ? 'Network'
+          : html`<swc-status-light size="s" variant=${variant}>Network<span class="state"> ${state.toLowerCase()}</span></swc-status-light>`;
     return html`<swc-action-button id="network" quiet size="s" data-network data-health=${status.health} accessible-label=${label} @click=${() => this.show('network')}>${content}</swc-action-button>
       <swc-tooltip for="network" placement="bottom">${status.detail ?? label}${status.tailnet?.state === 'running' ? ' Tailscale is connected.' : ''}</swc-tooltip>`;
   }

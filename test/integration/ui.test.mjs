@@ -1729,7 +1729,16 @@ test('the browser lists its tabs with thumbnails, focuses one, and follows agent
       .textContent.replace(/\s+/g, ' ')
       .trim()
   );
-  assert.match(first, /harbor · localhost localhost:8787 Loaded Active Last used by harbor/);
+  assert.match(first, /harbor · localhost localhost:8787 Active Last used by harbor/);
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window
+          .$('slicc-app', 'slicc-dock', 'slicc-browser')
+          .shadowRoot.querySelectorAll('.cards .state swc-status-light').length
+    ),
+    0
+  );
   assert.equal(
     await page.evaluate(() =>
       window
@@ -1812,7 +1821,7 @@ test('the browser lists its tabs with thumbnails, focuses one, and follows agent
     ].some(
       (item) =>
         item.textContent.includes('example.com') &&
-        item.textContent.includes('Loaded') &&
+        !item.querySelector('.state swc-status-light') &&
         !!item.querySelector('.thumb img')
     )
   );
@@ -7649,6 +7658,24 @@ test('status items sit in the header on one line, and nothing sits under it', as
   assert.deepEqual(page.errors, []);
 });
 
+test('the status sprinkle lists only what needs a look, not steady health', async (t) => {
+  const page = await open(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const sprinkle = window.model.sprinkles.list().find((item) => item.id === 'status');
+      const doc = new DOMParser().parseFromString(sprinkle.html, 'text/html');
+      return [...doc.querySelectorAll('.row')].map((row) =>
+        row.textContent.replace(/\s+/g, ' ').trim()
+      );
+    }),
+    [
+      'PR #58 · Add retries for upstream timeouts 4 of 4 checks',
+      'Visual regression suite 2 snapshots changed',
+    ]
+  );
+  assert.deepEqual(page.errors, []);
+});
+
 test('the network indicator shows the health and opens the Network panel', async (t) => {
   const page = await open(t);
   const indicator = () => {
@@ -7725,12 +7752,7 @@ test('the network indicator shows the health and opens the Network panel', async
     () =>
       !!window.$('slicc-app', 'slicc-dock').content('network')?.shadowRoot?.querySelector('details')
   );
-  assert.equal(
-    await page.evaluate(() =>
-      window.$('slicc-app', 'header [data-network]').textContent.replace(/\s+/g, ' ').trim()
-    ),
-    'Network'
-  );
+  assert.deepEqual(await page.evaluate(indicator), ['ok', 'Network: full access', null, 'Network']);
   assert.deepEqual(
     await page.evaluate(() => {
       const root = window.$('slicc-app', 'slicc-dock').content('network').shadowRoot;

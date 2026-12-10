@@ -94,7 +94,7 @@ for (const color of ['light', 'dark']) {
     });
     assert.notEqual(probe.positive, 'rgba(0, 0, 0, 0)');
     assert.notEqual(probe.notice, 'rgba(0, 0, 0, 0)');
-    assert.deepEqual(probe.dots, [probe.positive, probe.notice, probe.positive]);
+    assert.deepEqual(probe.dots, [probe.positive, probe.notice]);
     assert.deepEqual(page.errors, []);
   });
 }

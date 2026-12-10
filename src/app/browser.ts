@@ -1151,7 +1151,7 @@ export class SliccBrowser extends ModelElement {
           <span class="title">${tab.title}</span>
           <span class="host">${host(tab.url)}</span>
           <span class="state">
-            <swc-status-light size="s" variant=${loading ? 'notice' : 'positive'}>${loading ? 'Loading' : 'Loaded'}</swc-status-light>
+            ${loading ? html`<swc-status-light size="s" variant="notice">Loading</swc-status-light>` : nothing}
             ${current ? html`<swc-badge size="s" variant="accent" subtle>Active</swc-badge>` : nothing}
           </span>
         </span>
