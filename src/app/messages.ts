@@ -1346,7 +1346,7 @@ export const messageCss = css`
   .run-detail {
     margin-inline-start: calc(var(--swc-spacing-300) + var(--swc-spacing-75) + var(--swc-spacing-85));
     margin-block-end: var(--swc-spacing-200);
-    padding: var(--swc-spacing-100);
+    padding: var(--swc-spacing-100) var(--swc-spacing-200);
     border-radius: var(--swc-corner-radius-500);
     background: var(--swc-background-layer-1-color);
     color: var(--swc-neutral-content-color-default);
@@ -1357,8 +1357,15 @@ export const messageCss = css`
     display: none;
   }
   .call.run-detail > pre {
+    padding: var(--swc-spacing-100) 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
     white-space: pre;
     overflow-wrap: normal;
+  }
+  .call.run-detail > pre.input + pre.output {
+    border-block-start: var(--swc-border-width-100) dashed var(--swc-gray-300);
   }
   .lick {
     border: var(--swc-border-width-100) solid var(--swc-gray-200);
@@ -1413,7 +1420,7 @@ export const messageCss = css`
     flex-direction: column;
     align-items: flex-start;
     gap: var(--swc-spacing-200);
-    padding: var(--swc-spacing-75) var(--swc-spacing-200) var(--swc-spacing-200);
+    padding: var(--swc-spacing-100) var(--swc-spacing-200) var(--swc-spacing-200);
     overflow-wrap: anywhere;
   }
   .lick .report .heading {
@@ -1497,6 +1504,21 @@ export const messageCss = css`
     overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  .lick > pre,
+  .lick > .report > pre {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .lick > pre {
+    padding: var(--swc-spacing-100) var(--swc-spacing-200) var(--swc-spacing-200);
+  }
+  .lick > pre,
+  .lick > .report {
+    border-block-start: var(--swc-border-width-100) solid var(--swc-gray-200);
   }
   .shot {
     display: block;
@@ -1895,8 +1917,9 @@ export const messageCss = css`
   .command {
     margin: 0;
     padding: var(--swc-spacing-75) var(--swc-spacing-100);
+    border: 0;
     border-radius: var(--swc-corner-radius-100);
-    background: var(--swc-background-layer-2-color);
+    background: var(--swc-gray-100);
     font-size: var(--swc-font-size-75);
     white-space: pre-wrap;
     overflow-wrap: anywhere;

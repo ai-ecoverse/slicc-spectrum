@@ -845,7 +845,7 @@ export const conversations: Record<string, Message[]> = {
       channel: 'scoop-notify',
       title: 'grey-tern (worker)',
       text: '[scoop grey-tern (worker) failed]',
-      body: '[scoop grey-tern (worker) failed]\nThe deploy preview timed out after **120 s**. Nothing was pushed.',
+      body: '[scoop grey-tern (worker) failed]\nThe deploy preview timed out after **120 s**. Nothing was pushed.\n\n```\nwrangler deploy --env preview\n```',
       createdAt: at(13),
     },
     {

@@ -340,7 +340,6 @@ export class SliccApprovalsPanel extends ModelElement {
       .rows {
         display: flex;
         flex-direction: column;
-        gap: var(--swc-spacing-100);
         margin: 0;
         padding: 0;
         list-style: none;
@@ -351,14 +350,22 @@ export class SliccApprovalsPanel extends ModelElement {
         gap: var(--swc-spacing-100);
       }
       .row {
+        position: relative;
         display: flex;
         flex-direction: column;
         gap: var(--swc-spacing-100);
-        padding: var(--swc-spacing-200);
-        border: var(--swc-border-width-100) solid var(--swc-gray-200);
+        padding: var(--swc-spacing-200) var(--swc-spacing-100);
         border-radius: var(--swc-corner-radius-medium-default);
-        background: var(--swc-background-layer-1-color);
         font-size: var(--swc-font-size-75);
+      }
+      .row + .row::before {
+        content: '';
+        position: absolute;
+        inset-block-start: 0;
+        inset-inline: var(--swc-spacing-100);
+        block-size: var(--swc-border-width-100);
+        background: var(--swc-gray-200);
+        pointer-events: none;
       }
       .row:focus {
         outline: none;
@@ -443,7 +450,6 @@ export class SliccApprovalsPanel extends ModelElement {
         flex-direction: column;
         gap: var(--swc-spacing-50);
         padding-block-start: var(--swc-spacing-75);
-        border-block-start: var(--swc-border-width-100) solid var(--swc-gray-200);
       }
       .run .line {
         display: flex;
