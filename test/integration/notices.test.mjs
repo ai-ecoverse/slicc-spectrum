@@ -177,3 +177,38 @@ for (const color of ['light', 'dark']) {
     assert.deepEqual(page.errors, []);
   });
 }
+
+async function words(page, ids) {
+  await page.until((last) => !!window.notice(last), ids.at(-1));
+  return page.evaluate(
+    (list) =>
+      list.flatMap((id) => [
+        window.notice(id, '.title').textContent.trim(),
+        window.notice(id, 'p').textContent.trim(),
+      ]),
+    ids
+  );
+}
+
+test('the storage and welcome notices call the product SLICC', async (t) => {
+  assert.deepEqual(await words(await open(t, 'mixed'), ['storage', 'welcome']), [
+    'Your files may be cleared',
+    'This browser may clear SLICC’s files and chats when the disk runs low on space. Bookmarking this page makes that less likely.',
+    'Everything stays in this browser',
+    'SLICC keeps your files and chats on this computer. Nothing is uploaded unless you send it.',
+  ]);
+});
+
+test('the backup notice calls the product SLICC', async (t) => {
+  assert.deepEqual(await words(await open(t, 'fail'), ['backup']), [
+    'A backup of your chats is ready',
+    'SLICC saved a copy of your files and chats. Download it to keep one outside this browser.',
+  ]);
+});
+
+test('the starting notice calls the product SLICC', async (t) => {
+  assert.equal(
+    (await words(await open(t, 'starting'), ['starting']))[0],
+    'SLICC is installing its agent'
+  );
+});

@@ -641,7 +641,7 @@ function work(): Message[] {
             'bash',
             'Record the preview for the docs',
             'media -f avfoundation -i "1" -t 10 /tmp/preview.webm',
-            "media: waiting for a click in seven's tab: choose what to share\nRecorded 0:10 to /tmp/preview.webm"
+            "media: waiting for a click in SLICC's tab: choose what to share\nRecorded 0:10 to /tmp/preview.webm"
           ),
         },
       ],

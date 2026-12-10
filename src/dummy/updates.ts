@@ -316,7 +316,7 @@ const userPackages = (): PackageItem[] => [
     'Tide tables and harmonic constants.',
     '1.2.4',
     { base: null, range: '^1.2.0' },
-    { warnings: ['Needs @harbor/wasm-x@1.2.3-4, which seven hasn’t tested.'] }
+    { warnings: ['Needs @harbor/wasm-x@1.2.3-4, which SLICC hasn’t tested.'] }
   ),
   yours('grammars', '@harbor/grammar-tides', 'Syntax highlighting for .tide files.', '0.3.1', {
     base: null,
@@ -343,7 +343,7 @@ function fromNpm(items: readonly PackageItem[]): PackageItem[] {
     npm[at(id)] = { ...npm[at(id)], ...change };
   };
   patch('tsc', { description: longDescription });
-  patch('ruff', { notes: ['Rules that need a native plugin are left out in seven.'] });
+  patch('ruff', { notes: ['Rules that need a native plugin are left out in SLICC.'] });
   patch('esbuild', {
     state: 'available',
     actions: ['install'],

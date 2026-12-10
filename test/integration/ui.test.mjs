@@ -10591,7 +10591,7 @@ test('policy file warnings show under where the rules live, one item each with t
       title: 'The vault skipped these entries in /etc/fnox/config.toml',
       warnings: [
         "LAGOON_API_KEY: its value isn't a vault placeholder",
-        "proxy rule 3: DRIFT_TOKEN isn't a seven secret in [secrets]",
+        "proxy rule 3: DRIFT_TOKEN isn't a SLICC secret in [secrets]",
       ],
     },
   ]);

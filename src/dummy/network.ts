@@ -312,7 +312,7 @@ export const pairedDevice: LinkedDevice = {
 export const forgottenDevice: LinkedDevice = {
   ...pairedDevice,
   state: 'offline',
-  note: 'SLICC on quay-studio no longer knows this seven. Pair it again.',
+  note: 'SLICC on quay-studio no longer knows this SLICC. Pair it again.',
 };
 
 export const outdatedDevice: LinkedDevice = {

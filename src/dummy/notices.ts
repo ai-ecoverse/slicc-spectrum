@@ -7,7 +7,7 @@ export type NoticeScenario = 'storage' | 'mixed' | 'fail' | 'readonly' | 'starti
 export const readOnlyText =
   'Watch only. The SLICC you follow runs a newer version. Update this one to send prompts.';
 
-export const startingText = 'Seven is installing its agent.';
+export const startingText = 'SLICC is installing its agent.';
 
 export const noticeFixtures: Record<
   'storage' | 'welcome' | 'backup' | 'readonly' | 'starting',
@@ -17,21 +17,21 @@ export const noticeFixtures: Record<
     id: 'storage',
     tone: 'warning',
     title: 'Your files may be cleared',
-    body: 'This browser may clear seven’s files and chats when the disk runs low on space. Bookmarking this page makes that less likely.',
+    body: 'This browser may clear SLICC’s files and chats when the disk runs low on space. Bookmarking this page makes that less likely.',
     actions: [{ id: 'retry', label: 'Try again' }],
   },
   welcome: {
     id: 'welcome',
     tone: 'info',
     title: 'Everything stays in this browser',
-    body: 'Seven keeps your files and chats on this computer. Nothing is uploaded unless you send it.',
+    body: 'SLICC keeps your files and chats on this computer. Nothing is uploaded unless you send it.',
     actions: [],
   },
   backup: {
     id: 'backup',
     tone: 'info',
     title: 'A backup of your chats is ready',
-    body: 'Seven saved a copy of your files and chats. Download it to keep one outside this browser.',
+    body: 'SLICC saved a copy of your files and chats. Download it to keep one outside this browser.',
     actions: [{ id: 'download', label: 'Download' }],
   },
   readonly: {
@@ -45,7 +45,7 @@ export const noticeFixtures: Record<
   starting: {
     id: 'starting',
     tone: 'info',
-    title: 'Seven is installing its agent',
+    title: 'SLICC is installing its agent',
     body: 'The chat starts once the agent is installed. Messages you send now wait for it.',
     actions: [],
     dismissible: false,

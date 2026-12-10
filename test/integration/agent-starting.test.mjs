@@ -5,7 +5,7 @@ import { launch } from './chrome.mjs';
 const chrome = await launch();
 after(() => chrome.close());
 
-const line = 'Seven is installing its agent.';
+const line = 'SLICC is installing its agent.';
 
 async function open(t, params = {}) {
   const page = await chrome.page(t);
@@ -628,7 +628,7 @@ test('with two chats open the rows go once each', async (t) => {
         .map((message) => message.text);
     window.before = window.sent('cone-harbor');
     window.model.agent.select('cone-sliccy');
-    window.model.agent.setStarting('Seven is updating its agent.');
+    window.model.agent.setStarting('SLICC is updating its agent.');
     return true;
   });
   await page.until(() => window.composers().every((node) => node?.isConnected));
@@ -728,7 +728,7 @@ test('composers outside the app send the rows once, and not after both are gone'
       window.loose[0].send();
     };
     window.model.agent.select('cone-sliccy');
-    window.model.agent.setStarting('Seven is updating its agent.');
+    window.model.agent.setStarting('SLICC is updating its agent.');
     return true;
   });
   await page.until(() => window.loose.every((node) => node.hasUpdated));
@@ -747,7 +747,7 @@ test('composers outside the app send the rows once, and not after both are gone'
     () => window.counts().every((count) => count === 0) && window.sent().length === 3
   );
   await page.evaluate(() => {
-    window.model.agent.setStarting('Seven is updating its agent.');
+    window.model.agent.setStarting('SLICC is updating its agent.');
     window.queueLoose('Check the anchorage');
     window.loose[0].remove();
     return true;
