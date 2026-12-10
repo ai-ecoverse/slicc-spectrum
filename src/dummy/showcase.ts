@@ -3,14 +3,8 @@ import type { Agent, LickChannel, Message, ToolCall, UserMessage } from '../mode
 const start = Date.UTC(2026, 9, 4, 16, 0);
 const at = (minutes: number) => start + minutes * 60_000;
 
-export function picture(
-  label: string,
-  from: string,
-  to: string,
-  width = 640,
-  height = 400
-): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#g)"/><text x="50%" y="50%" font-family="sans-serif" font-size="${Math.round(height / 9)}" fill="#ffffff" text-anchor="middle" dominant-baseline="middle">${label}</text></svg>`;
+export function picture(label: string, fill: string, width = 640, height = 400): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="${fill}"/><text x="50%" y="50%" font-family="sans-serif" font-size="${Math.round(height / 9)}" fill="#ffffff" text-anchor="middle" dominant-baseline="middle">${label}</text></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
@@ -142,7 +136,7 @@ const toolShapes: ToolCall[] = [
     'screenshot http://localhost:8787/',
     'Captured 1280×800',
     {
-      image: picture('localhost:8787', '#3b63fb', '#0a7a43', 640, 400),
+      image: picture('localhost:8787', '#3b63fb', 640, 400),
     }
   ),
   tool(
@@ -358,7 +352,7 @@ const attachmentsMessage: UserMessage = {
       kind: 'image',
       mimeType: 'image/png',
       size: 48211,
-      url: picture('Mockup', '#f5a623', '#d0021b', 480, 320),
+      url: picture('Mockup', '#d0021b', 480, 320),
     },
     {
       id: 'k-a2',
@@ -445,23 +439,23 @@ function opening(): Message[] {
           items: [
             {
               kind: 'image',
-              src: picture('Forecast card', '#3b63fb', '#7a5af8'),
+              src: picture('Forecast card', '#3b63fb'),
               alt: 'The forecast card in light mode',
             },
             {
               kind: 'image',
-              src: picture('Dark card', '#1d1d1d', '#3b63fb'),
+              src: picture('Dark card', '#1d1d1d'),
               alt: 'The forecast card in dark mode',
             },
             {
               kind: 'image',
-              src: picture('Phone', '#0a7a43', '#12b886', 360, 640),
+              src: picture('Phone', '#0a7a43', 360, 640),
               alt: 'The forecast card on a phone',
             },
             {
               kind: 'video',
               src: '',
-              poster: picture('▶ Walkthrough', '#292929', '#717171'),
+              poster: picture('▶ Walkthrough', '#292929'),
               alt: 'A walkthrough of the forecast page',
             },
             { kind: 'audio', src: tone(), alt: 'The storm alert sound' },
