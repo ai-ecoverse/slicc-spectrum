@@ -77,7 +77,7 @@ export function guestAsking(approval: GuestMessageApproval | GuestToolApproval):
 }
 
 export function trayTitle(approval: TrayApproval): string {
-  if (approval.op === 'url') return 'Share this seven’s join URL?';
+  if (approval.op === 'url') return 'Share this SLICC’s join URL?';
   if (approval.op === 'rotate') return 'Make a new join URL?';
   return approval.device ? `Unlink ${approval.device.name}?` : 'Unlink a device?';
 }
@@ -85,10 +85,10 @@ export function trayTitle(approval: TrayApproval): string {
 export function trayAsking(approval: TrayApproval): string {
   const { name } = approval.requester;
   if (approval.op === 'url')
-    return `${name} wants this seven’s join URL. Anyone with it can ask to link to this seven.`;
+    return `${name} wants this SLICC’s join URL. Anyone with it can ask to link to this SLICC.`;
   if (approval.op === 'rotate')
     return `${name} wants a new join URL. Linked devices move to it, and the old one stops working.`;
-  return `${name} wants to unlink ${approval.device?.name ?? 'a device'} from this seven.`;
+  return `${name} wants to unlink ${approval.device?.name ?? 'a device'} from this SLICC.`;
 }
 
 const captureActs: Record<string, [string, string]> = {
@@ -333,8 +333,8 @@ export const extensionCss = css`
 
 export function clickWhere(approval: ClickApproval): string {
   return approval.device
-    ? `Click in seven’s tab on ${approval.device.name}.`
-    : 'Click in seven’s tab.';
+    ? `Click in SLICC’s tab on ${approval.device.name}.`
+    : 'Click in SLICC’s tab.';
 }
 
 export function secretTitle(approval: SecretApproval): string {

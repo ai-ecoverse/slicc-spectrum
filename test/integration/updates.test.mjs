@@ -943,7 +943,7 @@ test('your packages say where they live, and that updates keep them until you re
   await page.until(hint);
   assert.equal(
     await page.evaluate(hint),
-    'Packages you added with pnpm in /opt/user. Seven’s updates keep them until you remove them. Pinned versions stay until you unpin them.'
+    'Packages you added with pnpm in /opt/user. SLICC’s updates keep them until you remove them. Pinned versions stay until you unpin them.'
   );
   assert.match(
     await page.evaluate(
@@ -951,13 +951,25 @@ test('your packages say where they live, and that updates keep them until you re
     ),
     /in \/opt\/user/
   );
+  assert.match(
+    await page.evaluate(
+      () => window.yours('li[data-id="user:agent:@harbor/agent-kit"] .meta').textContent
+    ),
+    /0\.24\.0\s+SLICC ships 0\.25\.0\s/
+  );
+  assert.equal(
+    await page.evaluate(() =>
+      window.yours('li[data-id="user:user:@harbor/tide-math"] [data-warnings]').textContent.trim()
+    ),
+    'Needs @harbor/wasm-x@1.2.3-4, which SLICC hasn’t tested.'
+  );
   await page.evaluate(() =>
     window.yours('li[data-id="user:agent:@harbor/agent-kit"] [data-action=unpin]').click()
   );
   await page.until(() => !window.yours('li[data-id="user:agent:@harbor/agent-kit"]'));
   assert.equal(
     await page.evaluate(hint),
-    'Packages you added with pnpm in /opt/user. Seven’s updates keep them until you remove them.'
+    'Packages you added with pnpm in /opt/user. SLICC’s updates keep them until you remove them.'
   );
   assert.deepEqual(page.errors, []);
 });
@@ -1852,7 +1864,7 @@ for (const [name, browser] of [
         window.pkg('ruff', '.description').textContent,
         window.pkg('ruff', '[data-notes]').textContent,
       ]),
-      ['Python linter and formatter.', 'Rules that need a native plugin are left out in seven.']
+      ['Python linter and formatter.', 'Rules that need a native plugin are left out in SLICC.']
     );
     assert.deepEqual(await page.evaluate(() => window.row('pdf')), {
       state: 'available',

@@ -558,7 +558,7 @@ export function vaultWarnings(): PolicyFileState[] {
       accepted: true,
       warnings: [
         "LAGOON_API_KEY: its value isn't a vault placeholder",
-        "proxy rule 3: DRIFT_TOKEN isn't a seven secret in [secrets]",
+        "proxy rule 3: DRIFT_TOKEN isn't a SLICC secret in [secrets]",
       ],
     },
     {

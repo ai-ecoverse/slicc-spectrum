@@ -1085,7 +1085,7 @@ export class SliccNetwork extends ModelElement {
     switch (pairing.state) {
       case 'confirm':
         return html`<p>Code ${code}</p>
-          <p>Its network, folders and kernel services become available to seven. Check that slicc shows the same code.</p>
+          <p>Its network, folders and kernel services become available to SLICC. Check that slicc shows the same code.</p>
           <div class="actions">
             <swc-button size="m" variant="accent" data-action="confirm-pairing" ?pending=${this.pairBusy === 'confirm-pairing'} @click=${() => this.#pairAct('confirm-pairing', () => port.confirmPairing?.())}>Link</swc-button>
             ${this.#pairButton(port, 'cancel-pairing', 'Cancel')}

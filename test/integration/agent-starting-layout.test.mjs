@@ -306,7 +306,7 @@ test('a chat tab whose cone is frozen while a starting line shows with cones lis
       params: { agent: 'cone-harbor' },
       position: { referencePanel: 'chat:cone-sliccy', direction: 'within' },
     });
-    window.model.agent.setStarting('Seven is updating its agent.');
+    window.model.agent.setStarting('SLICC is updating its agent.');
     return true;
   });
   await page.until(() => window.app.dock.has('chat:cone-harbor'));

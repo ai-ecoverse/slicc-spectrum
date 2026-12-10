@@ -53,8 +53,8 @@ test('each tray op asks with its own title and body, Deny focused, and records o
   await ask(page, 'tray-url');
   assert.deepEqual(await page.evaluate(() => window.card()), {
     kind: 'tray',
-    title: 'Share this seven’s join URL?',
-    body: 'sliccy wants this seven’s join URL. Anyone with it can ask to link to this seven.',
+    title: 'Share this SLICC’s join URL?',
+    body: 'sliccy wants this SLICC’s join URL. Anyone with it can ask to link to this SLICC.',
     actions: buttons,
     focused: 'deny',
   });
@@ -72,7 +72,7 @@ test('each tray op asks with its own title and body, Deny focused, and records o
   assert.deepEqual(await page.evaluate(() => window.card()), {
     kind: 'tray',
     title: 'Unlink Kitchen tablet?',
-    body: 'sliccy wants to unlink Kitchen tablet from this seven.',
+    body: 'sliccy wants to unlink Kitchen tablet from this SLICC.',
     actions: buttons,
     focused: 'deny',
   });
@@ -105,7 +105,7 @@ test('a tray request never offers Always allow, even when the port sends always'
   assert.deepEqual(await page.evaluate(() => window.card()), {
     kind: 'tray',
     title: 'Unlink a device?',
-    body: 'sliccy wants to unlink a device from this seven.',
+    body: 'sliccy wants to unlink a device from this SLICC.',
     actions: buttons,
     focused: 'deny',
   });
@@ -143,7 +143,7 @@ test('an ended tray request reads as answered in another tab or timed out', asyn
   await page.evaluate(() => window.model.approvals.end('tray-url', 'answered'));
   assert.deepEqual(await gone('elsewhere'), {
     title: 'Answered in another tab',
-    body: 'sliccy wants this seven’s join URL. Anyone with it can ask to link to this seven.',
+    body: 'sliccy wants this SLICC’s join URL. Anyone with it can ask to link to this SLICC.',
     timer: null,
     actions: ['close'],
   });
@@ -217,7 +217,7 @@ test('without decide, a tray request is a waiting notice in the chat', async (t)
     [
       'tray-url',
       'Waiting for tray approval',
-      'sliccy wants this seven’s join URL. Anyone with it can ask to link to this seven.',
+      'sliccy wants this SLICC’s join URL. Anyone with it can ask to link to this SLICC.',
       "It waits for the owner's approval. Denied automatically at …",
     ]
   );

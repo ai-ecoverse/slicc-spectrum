@@ -122,7 +122,7 @@ test('a click item on another device says where to click and offers only Cancel'
   const page = await open(t, { approvals: 'click-remote' });
   await ask(page, 'click-share');
   const card = await page.evaluate(() => window.card());
-  assert.equal(card.where, 'Click in seven’s tab on Studio Mac.');
+  assert.equal(card.where, 'Click in SLICC’s tab on Studio Mac.');
   assert.deepEqual([card.variant, card.icon], ['information', false]);
   assert.deepEqual(card.actions, [['deny', 'Cancel']]);
   assert.equal(
@@ -585,7 +585,7 @@ test('without decide, a click item is a notice that says where to click, and no 
       'click-share',
       'Share your screen?',
       'media wants to record your screen for sliccy.',
-      'Click in seven’s tab on Studio Mac. Cancelled automatically at …',
+      'Click in SLICC’s tab on Studio Mac. Cancelled automatically at …',
     ]
   );
 });
@@ -607,5 +607,21 @@ test('without decide, a capture item is a notice with its capture line, and no d
       'Record your microphone for up to 30 seconds · media',
       'Denied automatically at …',
     ]
+  );
+});
+
+test('the kitchen sink media call waited for a click in SLICC’s tab', async (t) => {
+  const page = await open(t);
+  await page.until(() => window.model.agent.messages('cone-kitchen').length > 0);
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.model.agent
+          .messages('cone-kitchen')
+          .flatMap((message) => message.parts ?? [])
+          .find((part) => part.tool?.id === 'k-media')
+          ?.tool.output.split('\n')[0]
+    ),
+    "media: waiting for a click in SLICC's tab: choose what to share"
   );
 });

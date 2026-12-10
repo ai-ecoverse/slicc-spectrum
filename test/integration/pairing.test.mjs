@@ -110,6 +110,10 @@ test('pairing runs from the link through confirm and linking to linked, then Don
     ['Link SLICC on this computer?', 'ab12…ef', false]
   );
   assert.equal(await page.evaluate(live), 'Link SLICC on this computer? Code ab12…ef.');
+  assert.equal(
+    await page.evaluate(() => window.pairing().querySelectorAll('p')[1].textContent.trim()),
+    'Its network, folders and kernel services become available to SLICC. Check that slicc shows the same code.'
+  );
   await page.evaluate(() => {
     window.linking = null;
     const seen = () => {
@@ -330,7 +334,7 @@ test('a forgotten device shows its note with an icon', async (t) => {
     [
       true,
       'offline',
-      'Warning: SLICC on quay-studio no longer knows this seven. Pair it again.',
+      'Warning: SLICC on quay-studio no longer knows this SLICC. Pair it again.',
       true,
       0,
     ]
