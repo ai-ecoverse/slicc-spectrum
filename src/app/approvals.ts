@@ -800,7 +800,7 @@ export class SliccApprovals extends ModelElement {
       }
       .judged {
         display: flex;
-        flex: 1 0 auto;
+        flex: none;
         align-items: flex-start;
         gap: var(--swc-spacing-100);
         padding: var(--swc-spacing-200) var(--swc-spacing-300);
