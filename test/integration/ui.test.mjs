@@ -7242,7 +7242,7 @@ for (const [name, options, end, start] of [
         !!window.part(window.diffId).querySelector('[data-action=accept]'),
         window.part('chat:cone-sliccy').querySelector('.empty').textContent.trim(),
       ]),
-      [true, true, 'No messages yet. Ask sliccy something.']
+      [true, true, 'No messages yet.']
     );
     await page.evaluate(() => {
       window.part('changes').querySelector('[data-action=accept-all]').click();
@@ -10900,8 +10900,8 @@ test('the secrets activity log lists uses and reveals, pages back and filters to
 test('with no secrets yet, settings say how secrets arrive', async (t) => {
   const page = await secretsPage(t, { vault: 'empty' });
   assert.equal(
-    await page.evaluate(() => !!window.settingsPart('slicc-secrets', '[data-empty]')),
-    true
+    await page.evaluate(() => window.settingsPart('slicc-secrets', '[data-empty]')?.textContent),
+    'No secrets yet. Agents and programs ask for a value when they need one.'
   );
   await clean(page);
   assert.deepEqual(page.errors, []);

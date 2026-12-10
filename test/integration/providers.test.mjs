@@ -649,7 +649,7 @@ test('when the vault refuses to delete the key, Remove stops and says why', asyn
 const blockedText =
   'Needs the SLICC extension or CLI, because the browser blocks direct requests to it.';
 
-test('a blocked provider stays listed but can’t be picked, and Set up opens Get the whole web', async (t) => {
+test('a blocked provider stays listed but can’t be picked, and Set up opens Reach every site', async (t) => {
   const page = await open(t, { transport: 'none' });
   await picker(page);
   assert.deepEqual(
@@ -732,7 +732,7 @@ test('a blocked provider stays listed but can’t be picked, and Set up opens Ge
         .shadowRoot.querySelector('#whole')
         .textContent.trim()
     ),
-    'Get the whole web'
+    'Reach every site'
   );
   assert.deepEqual(page.errors, []);
 });

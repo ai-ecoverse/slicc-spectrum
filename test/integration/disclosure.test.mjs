@@ -59,7 +59,7 @@ const surfaces = [
   {
     id: 'network',
     params: { network: 'ok' },
-    summaries: ['Link another device', 'Other ways to reach the whole web'],
+    summaries: ['Link another device', 'Other ways to reach every site'],
   },
   { id: 'updates', params: { updates: 'restart' }, summaries: ['What’s new'] },
   { id: 'settings', params: { vault: 'secrets' }, summaries: ['Removed'] },
