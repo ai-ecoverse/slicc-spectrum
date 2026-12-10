@@ -48,17 +48,17 @@ export const status = `<!DOCTYPE html>
   </head>
   <body>
     <div class="card">
-      <div class="row" style="--dot: #2d9d78">
+      <div class="row" style="--dot: var(--s2-positive, #2d9d78)">
         <span class="dot"></span>
         <span class="name">PR #58 · Add retries for upstream timeouts</span>
         <span class="meta">4 of 4 checks</span>
       </div>
-      <div class="row" style="--dot: #e68619">
+      <div class="row" style="--dot: var(--s2-notice, #e68619)">
         <span class="dot"></span>
         <span class="name">Visual regression suite</span>
         <span class="meta">2 snapshots changed</span>
       </div>
-      <div class="row" style="--dot: #2d9d78">
+      <div class="row" style="--dot: var(--s2-positive, #2d9d78)">
         <span class="dot"></span>
         <span class="name">Staging</span>
         <span class="meta">/health answered in 2 ms</span>
