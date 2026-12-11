@@ -257,6 +257,60 @@ test('hovering a link in running text opens its card, and leaving closes it', as
   assert.deepEqual(page.errors, []);
 });
 
+test('moving the pointer from one link straight onto the next opens the next link’s card', async (t) => {
+  const page = await open(t);
+  await page.evaluate(
+    ([one, two]) =>
+      window.post('lp-move', `Compare [the docs](${one}) with [the package](${two}) first.`),
+    [docs, pkg]
+  );
+  const [from, to] = await page.evaluate(() => {
+    const anchors = [...window.chatPart('[data-id=lp-move] .markdown').querySelectorAll('a')];
+    anchors[0].scrollIntoView({ block: 'center' });
+    return anchors.map((anchor) => {
+      const box = anchor.getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    });
+  });
+  const shown = () =>
+    page.evaluate(() => {
+      const card = window.chatPart('swc-popover.link-hover slicc-link-card[data-state=ready]');
+      const described = [
+        ...window.chatPart('[data-id=lp-move] .markdown').querySelectorAll('a'),
+      ].map((anchor) => anchor.getAttribute('aria-describedby'));
+      return card && { url: card.getAttribute('url'), described };
+    });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...from });
+  await page.until(
+    () => !!window.chatPart('swc-popover.link-hover slicc-link-card[data-state=ready]')
+  );
+  assert.deepEqual(await shown(), { url: docs, described: ['link-preview-hint', null] });
+  for (let step = 1; step <= 4; step++) {
+    await page.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: from.x + ((to.x - from.x) * step) / 4,
+      y: from.y + ((to.y - from.y) * step) / 4,
+    });
+  }
+  await page.until(
+    (url) =>
+      window
+        .chatPart('swc-popover.link-hover slicc-link-card[data-state=ready]')
+        ?.getAttribute('url') === url,
+    pkg
+  );
+  assert.deepEqual(await shown(), { url: pkg, described: [null, 'link-preview-hint'] });
+  assert.equal(
+    await page.evaluate(
+      () => window.chatPart().renderRoot.getElementById('link-preview-hint').textContent
+    ),
+    'Preview: tide-table, npmjs.com.'
+  );
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+  await page.until(() => !window.chatPart('swc-popover.link-hover'));
+  assert.deepEqual(page.errors, []);
+});
+
 test('keyboard users open a link’s card on focus, Tab into Merge, confirm with Enter and Escape back', async (t) => {
   const page = await open(t);
   await page.evaluate(
