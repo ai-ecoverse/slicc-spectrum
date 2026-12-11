@@ -149,6 +149,11 @@ test('a message’s only link gets a card under the message, its sentence unchan
 test('cards stop at three per message, one per link, never for code, images, private hosts or while streaming', async (t) => {
   const page = await open(t);
   const text = [
+    'https://tidewater.dev/%6Cogin',
+    'https://tidewater.dev/%2572eset-password/secret-value',
+    'https://tidewater.dev/account;%73ignin',
+    'https://tidewater.dev/docs?%74oken=1',
+    'https://tidewater.dev/%E0%A4%A',
     `**${docs}**`,
     `<${docs}#draft>`,
     `[npm](${pkg})`,
@@ -248,6 +253,89 @@ test('hovering a link in running text opens its card, and leaving closes it', as
   );
   await page.screenshot(new URL('link-preview-hover.png', page.dir));
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+  await page.until(() => !window.chatPart('swc-popover.link-hover'));
+  assert.deepEqual(page.errors, []);
+});
+
+test('keyboard users open a link’s card on focus, Tab into Merge, confirm with Enter and Escape back', async (t) => {
+  const page = await open(t);
+  await page.evaluate(
+    ([one, two]) =>
+      window.post('lp-keys', `Compare [the docs](${one}) with [the pull request](${two}) first.`),
+    [docs, pull]
+  );
+  assert.deepEqual(await page.evaluate(() => window.cards('lp-keys')), []);
+  await page.evaluate(() => {
+    window.chatPart('[data-id=lp-keys] .markdown a:nth-of-type(2)').focus();
+    return true;
+  });
+  await page.until(
+    () => !!window.chatPart('swc-popover.link-hover slicc-link-card[data-state=ready]')
+  );
+  const state = () =>
+    page.evaluate(() => {
+      const chat = window.chatPart().renderRoot;
+      const anchor = window.chatPart('[data-id=lp-keys] .markdown a:nth-of-type(2)');
+      const card = window.chatPart('swc-popover.link-hover slicc-link-card');
+      const inner = card?.shadowRoot.activeElement;
+      return {
+        open: !!card,
+        focus:
+          chat.activeElement === anchor
+            ? 'link'
+            : (inner?.dataset.action ??
+              inner?.dataset.sent ??
+              chat.activeElement?.localName ??
+              null),
+        hint:
+          chat.getElementById(anchor.getAttribute('aria-describedby') ?? '')?.textContent ?? null,
+        label: card?.shadowRoot.querySelector('[data-action=pr-merge]')?.textContent.trim() ?? null,
+      };
+    });
+  assert.deepEqual(await state(), {
+    open: true,
+    focus: 'link',
+    hint: 'Preview: Add tide window forecasts by harbor, github.com. Press Tab to reach Merge and Close.',
+    label: 'Merge',
+  });
+  await page.press('Tab');
+  await page.until(async () => true);
+  assert.equal((await state()).focus, 'pr-merge');
+  await page.press('Tab', 'shift');
+  assert.deepEqual((await state()).focus, 'link');
+  await page.press('Tab');
+  await page.press('Enter');
+  await page.until(() =>
+    window
+      .chatPart('swc-popover.link-hover slicc-link-card')
+      ?.shadowRoot.querySelector('[data-action=pr-merge]')
+      ?.textContent.includes('Confirm')
+  );
+  await page.screenshot(new URL('link-preview-keyboard.png', page.dir));
+  await page.press('Enter');
+  await page.until(() => window.said().length > 0);
+  assert.deepEqual(await page.evaluate(() => window.said()), [
+    `Clicked **Merge** on the link preview for harbor-labs/tidewater#482: ${pull}`,
+  ]);
+  assert.equal((await state()).focus, 'merge');
+  await page.press('Escape');
+  await page.until(() => !window.chatPart('swc-popover.link-hover'));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.deepEqual(await state(), { open: false, focus: 'link', hint: null, label: null });
+  await page.evaluate(() => {
+    window.chatPart('[data-id=lp-keys] .markdown a').focus();
+    return true;
+  });
+  await page.until(
+    () => !!window.chatPart('swc-popover.link-hover slicc-link-card[data-state=ready]')
+  );
+  assert.equal(
+    await page.evaluate(
+      () => window.chatPart().renderRoot.getElementById('link-preview-hint').textContent
+    ),
+    'Preview: Forecasts · Tidewater docs, tidewater.dev.'
+  );
+  await page.press('Escape');
   await page.until(() => !window.chatPart('swc-popover.link-hover'));
   assert.deepEqual(page.errors, []);
 });

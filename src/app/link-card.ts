@@ -92,22 +92,29 @@ function facts(preview: LinkPreview): string {
     .join(' · ');
 }
 
-const watchers = new Map<Element | null, IntersectionObserver>();
+const watchers = new WeakMap<Element, IntersectionObserver>();
 const watched = new WeakMap<Element, () => void>();
+let page: IntersectionObserver | null = null;
+
+function observer(root: Element | null): IntersectionObserver {
+  return new IntersectionObserver(
+    (entries, made) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        made.unobserve(entry.target);
+        watched.get(entry.target)?.();
+      }
+    },
+    { root, rootMargin: '200px' }
+  );
+}
 
 function watcherFor(root: Element | null): IntersectionObserver {
-  const found =
-    watchers.get(root) ??
-    new IntersectionObserver(
-      (entries, observer) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          observer.unobserve(entry.target);
-          watched.get(entry.target)?.();
-        }
-      },
-      { root, rootMargin: '200px' }
-    );
+  if (!root) {
+    page ??= observer(null);
+    return page;
+  }
+  const found = watchers.get(root) ?? observer(root);
   watchers.set(root, found);
   return found;
 }
@@ -306,7 +313,9 @@ export class SliccLinkCard extends LitElement {
       return;
     }
     const { queued, done } = send(prMessage(action, pr));
+    const focused = !!(this.renderRoot as ShadowRoot).activeElement;
     this.act = { kind: 'sent', action, queued };
+    if (focused) void this.updateComplete.then(() => this.focusActions());
     done.catch((error: unknown) => {
       this.act = {
         kind: 'failed',
@@ -323,14 +332,30 @@ export class SliccLinkCard extends LitElement {
     if (!pr) return nothing;
     const act = this.act;
     if (act.kind === 'sent')
-      return html`<div class="actions" slot="footer"><span class="note" role="status" data-sent=${act.action}>${prLabels[act.action].sent}${act.queued ? ' after the current turn' : ''}</span></div>`;
+      return html`<div class="actions" slot="footer"><span class="note" role="status" tabindex="-1" data-stop data-sent=${act.action}>${prLabels[act.action].sent}${act.queued ? ' after the current turn' : ''}</span></div>`;
     return html`<div class="actions" slot="footer" role="group" aria-label=${`Pull request ${pr.owner}/${pr.repo}#${pr.number}`}>
       ${prActions.map((action) => {
         const armed = act.kind === 'armed' && act.action === action;
-        return html`<swc-button size="s" data-action=${`pr-${action}`} variant=${armed ? 'negative' : 'secondary'} fill-style=${armed ? 'fill' : 'outline'} accessible-label=${armed ? `${prLabels[action].confirm}: press again to ask the agent` : `${prLabels[action].label} this pull request`} @click=${(event: Event) => this.#press(action, event)}>${armed ? prLabels[action].confirm : prLabels[action].label}</swc-button>`;
+        return html`<swc-button size="s" data-stop data-action=${`pr-${action}`} variant=${armed ? 'negative' : 'secondary'} fill-style=${armed ? 'fill' : 'outline'} accessible-label=${armed ? `${prLabels[action].confirm}: press again to ask the agent` : `${prLabels[action].label} this pull request`} @click=${(event: Event) => this.#press(action, event)}>${armed ? prLabels[action].confirm : prLabels[action].label}</swc-button>`;
       })}
       ${act.kind === 'failed' ? html`<span class="note" role="status" data-failed>${act.text}</span>` : nothing}
     </div>`;
+  }
+
+  #stops(): HTMLElement[] {
+    return [...this.renderRoot.querySelectorAll<HTMLElement>('.actions [data-stop]')];
+  }
+
+  focusActions(): boolean {
+    const first = this.#stops()[0];
+    first?.focus();
+    return !!first;
+  }
+
+  edgeAction(edge: 'first' | 'last'): boolean {
+    const stops = this.#stops();
+    const active = (this.renderRoot as ShadowRoot).activeElement;
+    return !!active && active === (edge === 'first' ? stops[0] : stops.at(-1));
   }
 
   #site(preview: LinkPreview): TemplateResult {

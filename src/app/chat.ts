@@ -1474,7 +1474,7 @@ export class SliccChat extends ThemedElement {
     agent: Agent | undefined
   ): TemplateResult | typeof nothing {
     if (items.length)
-      return html`<swc-conversation-thread>${repeat(
+      return html`<swc-conversation-thread @keydown=${this.#hover.key}>${repeat(
         items,
         ([key]) => key,
         ([, item]) => item
@@ -1536,6 +1536,8 @@ export class SliccChat extends ThemedElement {
           @pointerdown=${this.#hold}
           @pointerover=${this.#hover.over}
           @pointerout=${this.#hover.out}
+          @focusin=${this.#hover.focus}
+          @focusout=${this.#hover.blur}
         >
           <div class="column" @keydown=${this.#keys}>
             ${older}
