@@ -61,35 +61,20 @@ const rows = `
     outline-offset: calc(-1 * var(--swc-border-width-100));
   }
 }
-${folderName} {
-  display: block;
-  white-space: nowrap;
+${folderName} > [data-truncate-container] {
+  unicode-bidi: plaintext;
+  text-align: start;
 }
-${folderName} :is([data-truncate-group-container], [data-truncate-segment-priority], [data-truncate-container], [data-truncate-grid]),
-${folderName} [data-truncate-grid] > div:not([data-truncate-marker-cell], [data-truncate-fill]) {
-  display: contents;
-}
-${folderName} :is([data-truncate-content='overflow'], [data-truncate-marker-cell], [data-truncate-fill]) {
-  display: none;
-}
-${folderName} :is([data-item-flattened-subitems], [data-item-flattened-subitem]),
-${folderName} [data-truncate-content='visible'] {
+${folderName} > [data-truncate-container] :is([data-truncate-priority], [data-truncate-container], [data-truncate-content]) {
   display: inline;
-  direction: inherit;
+  unicode-bidi: normal;
+}
+${fileName} [data-truncate-priority] {
+  display: flex;
 }
 ${fileName} [data-truncate-container] {
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-${fileName} :is([data-truncate-grid], [data-truncate-grid] > div:not([data-truncate-marker-cell], [data-truncate-fill])) {
-  display: contents;
-}
-${fileName} :is([data-truncate-content='overflow'], [data-truncate-marker-cell], [data-truncate-fill]) {
-  display: none;
-}
-${fileName} [data-truncate-content='visible'] {
-  display: inline;
-  direction: inherit;
 }
 `;
 
@@ -378,6 +363,7 @@ export class SliccFileTree extends HTMLElement {
       gitStatus: this.#status,
       initialExpandedPaths: this.#expanded,
       flattenEmptyDirectories: true,
+      flattenedSegmentsTruncation: 'end',
       search: false,
       initialSearchQuery: this.#query || null,
       density: 'compact',

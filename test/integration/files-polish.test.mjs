@@ -79,28 +79,35 @@ async function click(page, point) {
   await mouse('mouseReleased');
 }
 
-async function longFile(page) {
-  await page.evaluate((path) => window.model.files.write(path, 'x').then(() => true), long);
+async function longFile(page, file = long) {
+  await page.evaluate((path) => window.model.files.write(path, 'x').then(() => true), file);
   await viewport(page, 1000);
-  if (await page.evaluate(() => window.laidOut(window.fileTree()))) return;
-  const rail = await page.evaluate(() =>
-    window.center(window.$('slicc-app', '.rail.left [data-surface=files]'))
-  );
-  await click(page, rail);
+  if (!(await page.evaluate(() => window.laidOut(window.fileTree()))))
+    await click(
+      page,
+      await page.evaluate(() =>
+        window.center(window.$('slicc-app', '.rail.left [data-surface=files]'))
+      )
+    );
   await page.until((path) => {
     const row = window.treeRow(path);
     row?.scrollIntoView({ block: 'center' });
     return window.laidOut(row);
-  }, longRow);
+  }, file.slice(1));
 }
 
 function seenName(path) {
   const row = window.treeRow(path);
   const content = row.querySelector("[data-item-section='content']");
-  const markers = [...content.querySelectorAll('[data-truncate-marker]')].filter(
-    (marker) => marker.getClientRects().length > 0
+  const markers = [...content.querySelectorAll('*')].filter(
+    (node) =>
+      node.childElementCount === 0 &&
+      node.textContent.trim() === '…' &&
+      node.getClientRects().length > 0
   );
-  const segments = [...content.querySelectorAll('[data-truncate-container]')];
+  const segments = [
+    ...content.querySelectorAll('[data-truncate-container]:not(:has([data-truncate-container]))'),
+  ];
   const boxes = segments.map((segment) => segment.getBoundingClientRect());
   const apart = boxes.every((box, i) => i === 0 || boxes[i - 1].right <= box.left + 0.5);
   const first = segments[0];
@@ -111,7 +118,7 @@ function seenName(path) {
     ellipsis: getComputedStyle(first).textOverflow,
     nowrap: getComputedStyle(first).whiteSpace,
     cut: first.scrollWidth > first.clientWidth,
-    extension: last.querySelector("[data-truncate-content='visible']").textContent,
+    extension: last.textContent,
     whole: last.scrollWidth <= last.clientWidth,
     title: row.title,
   };
@@ -128,12 +135,17 @@ const named = {
   title: 'tide-summary-for-the-northern-harbor.md',
 };
 
-for (const scheme of ['light', 'dark', 'forced']) {
+for (const scheme of ['light', 'dark', 'forced', 'rtl']) {
   test(`a long file name in the narrow tablet Files panel ellipsizes cleanly and keeps its extension, at rest, hover, selected and focused, ${scheme}`, async (t) => {
     const page = await open(t, { color: scheme === 'dark' ? 'dark' : 'light' });
     if (scheme === 'forced')
       await page.send('Emulation.setEmulatedMedia', {
         features: [{ name: 'forced-colors', value: 'active' }],
+      });
+    if (scheme === 'rtl')
+      await page.evaluate(() => {
+        document.documentElement.dir = 'rtl';
+        return true;
       });
     t.after(() => page.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => {}));
     await longFile(page);
@@ -157,6 +169,67 @@ for (const scheme of ['light', 'dark', 'forced']) {
     assert.deepEqual(page.errors, []);
   });
 }
+
+test('a file name in a nested narrow tablet row keeps its first letters, an ellipsis and its whole extension', async (t) => {
+  const page = await open(t);
+  const deep = '/workspace/harbor/tide-gauge-readings.json';
+  await longFile(page, deep);
+  const seen = await page.evaluate((path) => {
+    const content = window.treeRow(path).querySelector("[data-item-section='content']");
+    const clips = (node) => {
+      const style = getComputedStyle(node);
+      return style.overflowX !== 'visible' && !/^(inline|contents)$/.test(style.display);
+    };
+    const shown = (text) => {
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const run = range.getBoundingClientRect();
+      let left = -Infinity;
+      let right = Infinity;
+      let box = null;
+      for (
+        let node = text.parentElement;
+        node && node !== content.parentElement;
+        node = node.parentElement
+      ) {
+        if (!clips(node)) continue;
+        box ??= node;
+        const edge = node.getBoundingClientRect();
+        left = Math.max(left, edge.left);
+        right = Math.min(right, edge.right);
+      }
+      return { run, left, right, box };
+    };
+    const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+    const texts = [];
+    while (walker.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(walker.currentNode);
+      if (range.getBoundingClientRect().width > 0) texts.push(walker.currentNode);
+    }
+    const name = shown(texts[0]);
+    const extension = shown(texts.at(-1));
+    const em = Number.parseFloat(getComputedStyle(content).fontSize);
+    return {
+      narrow: content.getBoundingClientRect().width < 7 * em,
+      first: name.run.left >= name.left - 0.5 && name.run.left + 0.5 * em <= name.right,
+      cut: name.run.right > name.right,
+      ellipsis: getComputedStyle(name.box).textOverflow,
+      extension: texts.at(-1).textContent,
+      whole:
+        extension.run.left >= extension.left - 0.5 && extension.run.right <= extension.right + 0.5,
+    };
+  }, deep.slice(1));
+  assert.deepEqual(seen, {
+    narrow: true,
+    first: true,
+    cut: true,
+    ellipsis: 'ellipsis',
+    extension: 'json',
+    whole: true,
+  });
+  assert.deepEqual(page.errors, []);
+});
 
 test('a tree row shows no focus ring after load, a panel shown by mouse, or a mouse click, and shows one after arrow keys and Tab', async (t) => {
   const page = await open(t);

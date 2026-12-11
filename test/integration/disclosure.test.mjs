@@ -206,61 +206,109 @@ const folders = [
     name: 'a long flattened folder chain',
     write: '/workspace/northern-harbor-archives/tidal-observations-collection/buoy-readings.md',
     row: 'workspace/northern-harbor-archives/tidal-observations-collection/',
-    label: 'northern-harbor-archives / tidal-observations-collection',
+    label: 'northern-harbor-archives/tidal-observations-collection',
+  },
+  {
+    name: 'a long folder name in a right-to-left script',
+    write: '/workspace/ארכיון-תצפיות-הגאות-בנמל-הצפוני/מדידות.md',
+    row: 'workspace/ארכיון-תצפיות-הגאות-בנמל-הצפוני/',
+    label: 'ארכיון-תצפיות-הגאות-בנמל-הצפוני',
+    script: 'rtl',
   },
 ];
 
 for (const folder of folders) {
-  test(`${folder.name} in the narrow tablet Files panel ellipsizes and keeps its full name as a title`, async (t) => {
-    const page = await open(t);
-    await page.evaluate(
-      (path) => window.model.files.write(path, 'x').then(() => true),
-      folder.write
-    );
-    await viewport(page, 1000);
-    await page.evaluate(() => {
-      window.app.show('files');
-      window.treeRow = (path) =>
-        window.app.dock
-          .content('files')
-          ?.shadowRoot?.querySelector('slicc-file-tree')
-          ?.tree?.getFileTreeContainer()
-          ?.shadowRoot?.querySelector(`[data-item-path="${path}"]`) ?? null;
-      return true;
+  for (const dir of ['ltr', 'rtl']) {
+    test(`${folder.name} in the narrow tablet Files panel ellipsizes at its end and keeps its full name as a title, ${dir}`, async (t) => {
+      const page = await open(t);
+      await page.evaluate(
+        (path) => window.model.files.write(path, 'x').then(() => true),
+        folder.write
+      );
+      await page.evaluate((dir) => {
+        document.documentElement.dir = dir === 'rtl' ? 'rtl' : '';
+        return true;
+      }, dir);
+      await viewport(page, 1000);
+      await page.evaluate(() => {
+        window.app.show('files');
+        window.treeRow = (path) =>
+          window.app.dock
+            .content('files')
+            ?.shadowRoot?.querySelector('slicc-file-tree')
+            ?.tree?.getFileTreeContainer()
+            ?.shadowRoot?.querySelector(`[data-item-path="${path}"]`) ?? null;
+        return true;
+      });
+      await page.until((path) => window.laidOut(window.treeRow(path)), folder.row);
+      const seen = await page.evaluate(
+        ([path, script]) => {
+          const row = window.treeRow(path);
+          const content = row.querySelector('[data-item-section=content]');
+          const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+          const runs = [];
+          let first = null;
+          while (walker.nextNode()) {
+            const range = document.createRange();
+            range.selectNodeContents(walker.currentNode);
+            const run = range.getBoundingClientRect();
+            if (run.width === 0) continue;
+            first ??= walker.currentNode;
+            runs.push(run);
+          }
+          const clips = (node) => {
+            const style = getComputedStyle(node);
+            return style.overflowX !== 'visible' && !/^(inline|contents)$/.test(style.display);
+          };
+          let name = first.parentElement;
+          while (name !== content && !clips(name)) name = name.parentElement;
+          const style = getComputedStyle(name);
+          const box = name.getBoundingClientRect();
+          const parent = window.treeRow('workspace/');
+          const indent = (node) =>
+            node.querySelector('[data-item-section=icon]').getBoundingClientRect().left;
+          const side = (node) => (document.dir === 'rtl' ? -1 : 1) * indent(node);
+          return {
+            narrow: window.app.dock.content('files').getBoundingClientRect().width < 400,
+            overflows: name.scrollWidth > name.clientWidth,
+            ellipsis: style.textOverflow,
+            start:
+              script === 'rtl'
+                ? Math.abs(runs[0].right - box.right) < 0.5
+                : Math.abs(runs[0].left - box.left) < 0.5,
+            end: script === 'rtl' ? runs.at(-1).left < box.left : runs.at(-1).right > box.right,
+            ordered: runs.every((run, i) =>
+              script === 'rtl'
+                ? i === 0 || runs[i - 1].left >= run.right - 0.5
+                : i === 0 || runs[i - 1].right <= run.left + 0.5
+            ),
+            oneLine: runs.every((run) => Math.abs(run.top - runs[0].top) < 0.5),
+            text: content.innerText.replace(/\s+/g, ' ').trim(),
+            title: row.title,
+            chevron: !!row.querySelector(
+              '[data-item-section=icon] [data-icon-name=file-tree-icon-chevron]'
+            ),
+            indented: side(row) > side(parent),
+          };
+        },
+        [folder.row, folder.script ?? 'ltr']
+      );
+      assert.deepEqual(seen, {
+        narrow: true,
+        overflows: true,
+        ellipsis: 'ellipsis',
+        start: true,
+        end: true,
+        ordered: true,
+        oneLine: true,
+        text: folder.label,
+        title: folder.label,
+        chevron: true,
+        indented: true,
+      });
+      assert.deepEqual(page.errors, []);
     });
-    await page.until((path) => window.laidOut(window.treeRow(path)), folder.row);
-    const seen = await page.evaluate((path) => {
-      const row = window.treeRow(path);
-      const content = row.querySelector('[data-item-section=content]');
-      const style = getComputedStyle(content);
-      const parent = window.treeRow('workspace/');
-      const indent = (node) =>
-        node.querySelector('[data-item-section=icon]').getBoundingClientRect().left;
-      return {
-        narrow: window.app.dock.content('files').getBoundingClientRect().width < 400,
-        overflows: content.scrollWidth > content.clientWidth,
-        ellipsis: style.textOverflow,
-        nowrap: style.whiteSpace,
-        text: content.innerText.replace(/\s+/g, ' ').trim(),
-        title: row.title,
-        chevron: !!row.querySelector(
-          '[data-item-section=icon] [data-icon-name=file-tree-icon-chevron]'
-        ),
-        indented: indent(row) > indent(parent),
-      };
-    }, folder.row);
-    assert.deepEqual(seen, {
-      narrow: true,
-      overflows: true,
-      ellipsis: 'ellipsis',
-      nowrap: 'nowrap',
-      text: folder.label,
-      title: folder.label,
-      chevron: true,
-      indented: true,
-    });
-    assert.deepEqual(page.errors, []);
-  });
+  }
 }
 
 test('the inline sprinkle handle keeps its 20px inline start margin', async (t) => {
