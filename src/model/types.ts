@@ -834,12 +834,20 @@ export interface DipPayload {
 
 export type DipMethod = 'getState' | 'setState';
 
+export interface SprinkleFrame {
+  frame: string;
+  url: string;
+  name: string;
+}
+
 export interface SprinklePort extends Subscribable<SprinkleEvents> {
   list(): readonly Sprinkle[];
   send(id: string, payload: unknown): void;
   call?(id: string, method: SprinkleMethod, args: readonly unknown[]): Promise<unknown>;
   dip?(ref: DipRef, payload: DipPayload): void;
   dipCall?(ref: DipRef, method: DipMethod, args: readonly unknown[]): Promise<unknown>;
+  frameOpen?(id: string, frame: SprinkleFrame): Promise<unknown>;
+  frameClose?(id: string, frame: string): void;
 }
 
 export type TrayConnection =
