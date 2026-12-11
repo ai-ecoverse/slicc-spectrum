@@ -819,7 +819,7 @@ So `<slicc-sprinkle>` renders the page in a `<slicc-framebuster>` (from `@ai-eco
 
 The page sits above the sprinkle's frame, at `rect`, clipped to that frame's box, so the sprinkle can't draw over it.
 `open` resolves once the port has let the frame load (below), and rejects with "There is no page frame here." when `slicc-framebuster` isn't defined, with `read-only` on a read-only, watch-only, frozen or guest sprinkle, past 4 frames per sprinkle, with the port's error when `frameOpen` refuses, and with "The page frame was refused: {reason}." when the component refuses it; `move`, `close` and `show` reject for an id that isn't open.
-The app closes every frame when the sprinkle's frame loads again, when the sprinkle goes or becomes read-only (its owner cone frozen included, at once), when the component refuses an open frame (those three with `closed`), and when the element leaves the page.
+The app closes every frame when the sprinkle's frame loads again, when the sprinkle navigates its frame to another page (with `closed`, which only a listener in a page with the bridge gets), when the sprinkle goes or becomes read-only (its owner cone frozen included, at once), when the component refuses an open frame (those three with `closed`), and when the element leaves the page.
 
 An annotation has the shape of mcpcat's Browser Annotation API: an object with an `id` of 1 to 64 characters and a `kind` of `element`, `page`, `text` or `virtual`, plus what the page sends (`url`, `title`, `target`, `text`, `metadata`, `comment`, `controls`, `createdAt`, …), at most 64 KiB of JSON.
 Each batch, from the page or for `show`, is cut to its first 200, copied as JSON, and anything else is dropped; an empty batch goes nowhere.
