@@ -54,6 +54,8 @@ interface Context {
   dip?: DipRender;
   dips: Map<Nodes, number>;
   holders: Set<RootContent>;
+  cards: Map<RootContent, string[]>;
+  card?: LinkCard;
 }
 
 export interface MarkdownOptions {
@@ -61,6 +63,14 @@ export interface MarkdownOptions {
   level?: number;
   streaming?: boolean;
   dip?: DipRender;
+  card?: LinkCard;
+}
+
+export type LinkCard = (url: string) => Output;
+
+export interface MarkdownLink {
+  url: string;
+  standalone: boolean;
 }
 
 interface Parsed {
@@ -290,6 +300,8 @@ function flow(node: RootContent, context: Context): Output {
 }
 
 function block(node: RootContent, context: Context): Output {
+  const cards = context.cards.get(node);
+  if (cards) return html`${flow(node, context)}${cards.map((url) => context.card!(url))}`;
   if (context.holders.has(node)) return flow(node, context);
   const key = `${context.strict}:${context.level}:${context.streaming}`;
   const cache = rendered.get(key) ?? new WeakMap<RootContent, Output>();
@@ -324,6 +336,71 @@ export function dipCount(text: string, whole = true): number {
   return dipBlocks(text, whole).length;
 }
 
+type Leaf = PhrasingContent | 'break';
+
+const punctuation = /^[\s.,;:!?)(\][<>"'«»“”‘’·•–—-]*$/u;
+
+function target(node: PhrasingContent, definitions: Definitions): string | null {
+  if (node.type !== 'link' && node.type !== 'linkReference') return null;
+  if (node.children.some((child) => child.type === 'image' || child.type === 'imageReference'))
+    return null;
+  const url = node.type === 'link' ? node.url : definitions.get(node.identifier)!.url;
+  return /^https?:\/\//i.test(url) ? url : null;
+}
+
+function leaves(nodes: PhrasingContent[]): Leaf[] {
+  return nodes.flatMap((node): Leaf[] => {
+    if (node.type === 'break') return ['break'];
+    if (node.type === 'strong' || node.type === 'emphasis' || node.type === 'delete')
+      return leaves(node.children);
+    if (node.type !== 'text') return [node];
+    return node.value
+      .split('\n')
+      .flatMap((part, index): Leaf[] => [
+        ...(index ? ['break' as const] : []),
+        ...(part ? [{ type: 'text' as const, value: part }] : []),
+      ]);
+  });
+}
+
+function alone(node: Paragraph, definitions: Definitions): string[] {
+  const lines: PhrasingContent[][] = [[]];
+  for (const leaf of leaves(node.children)) {
+    if (leaf === 'break') lines.push([]);
+    else lines.at(-1)!.push(leaf);
+  }
+  return lines.flatMap((line) => {
+    const urls = line.flatMap((leaf) => target(leaf, definitions) ?? []);
+    const rest = line.filter((leaf) => !target(leaf, definitions));
+    const plain = rest.every((leaf) => leaf.type === 'text' && punctuation.test(leaf.value));
+    return urls.length === 1 && plain ? urls : [];
+  });
+}
+
+function anchors(node: Nodes, definitions: Definitions): string[] {
+  const url = target(node as PhrasingContent, definitions);
+  if (url) return [url];
+  if (!('children' in node)) return [];
+  return node.children.flatMap((child) => anchors(child, definitions));
+}
+
+export function markdownLinks(text: string): MarkdownLink[] {
+  const { blocks, definitions } = parse(text, true);
+  return blocks.flatMap((node) => {
+    const standalone = node.type === 'paragraph' ? alone(node, definitions) : [];
+    return anchors(node, definitions).map((url) => ({ url, standalone: standalone.includes(url) }));
+  });
+}
+
+function carded(blocks: RootContent[], definitions: Definitions): Map<RootContent, string[]> {
+  const found = new Map<RootContent, string[]>();
+  for (const node of blocks) {
+    const urls = node.type === 'paragraph' ? alone(node, definitions) : [];
+    if (urls.length) found.set(node, urls);
+  }
+  return found;
+}
+
 export function markdown(text: string, options: MarkdownOptions = {}): TemplateResult {
   const { blocks, definitions } = parse(text, !!options.dip && options.streaming !== true);
   const dips = new Map<Nodes, number>();
@@ -335,6 +412,8 @@ export function markdown(text: string, options: MarkdownOptions = {}): TemplateR
     dip: options.dip,
     dips,
     holders: new Set(options.dip ? blocks.filter((node) => shtml(node, dips)) : []),
+    cards: options.card ? carded(blocks, definitions) : new Map(),
+    card: options.card,
   };
   return html`${blocks.map((node) => block(node, context))}`;
 }

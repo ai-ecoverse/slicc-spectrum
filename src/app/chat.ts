@@ -31,6 +31,9 @@ import { askingDip, awayOf, DipAway, dipPlaceCss, type PlacedDip, placeKey } fro
 import { placedTools, toolbarAgent } from './dip-toolbar.ts';
 import { dipType } from './dips.ts';
 import { following, onWatch, watchOnly } from './follow.ts';
+import type { PrSend } from './link-card.ts';
+import { LinkHover } from './link-hover.ts';
+import { linkPlanCss, type Unfurl } from './link-plan.ts';
 import { markdownCss } from './markdown.ts';
 import {
   alone,
@@ -57,6 +60,7 @@ import { ModelFilter, modelFilterCss } from './model-picker.ts';
 import { settleModels } from './models.ts';
 import { SignInCopies, SignInWaits, signInCss, signInWait } from './sign-in.ts';
 import { connecting } from './tabs.ts';
+import { touchOnly } from './unfurl.ts';
 import { ViewSet } from './view-state.ts';
 
 function joins(
@@ -315,6 +319,7 @@ export class SliccChat extends ThemedElement {
     fade,
     markdownCss,
     messageCss,
+    linkPlanCss,
     controlStyles,
     endCss,
     unsafeCSS(link),
@@ -575,6 +580,10 @@ export class SliccChat extends ThemedElement {
   ];
 
   #away = new DipAway();
+  #hover = new LinkHover(
+    () => this.requestUpdate(),
+    () => this.#handlers.unfurl ?? null
+  );
   #modelFilter = new ModelFilter(this);
   #licks = new ViewSet(this, 'chat:licks');
   #runs = new ViewSet(this, 'chat:runs');
@@ -1421,6 +1430,26 @@ export class SliccChat extends ThemedElement {
 
   #asking: string | null = null;
 
+  #unfurl(agent: Agent | undefined): Unfurl | undefined {
+    const model = this.model;
+    const port = model?.previews;
+    if (!port || model.settings.get().linkPreviews === false) return undefined;
+    return {
+      port,
+      origin: location.origin,
+      touch: touchOnly(),
+      send: agent && !this.#handlers.readOnly ? this.#prSend(model, agent.id) : undefined,
+    };
+  }
+
+  #prSend(model: SliccModel, agentId: string): PrSend {
+    return (text) => {
+      const queued = model.agent.busy(agentId);
+      const done = model.agent.send(agentId, { text, mode: queued ? 'queue' : 'send' });
+      return { queued, done };
+    };
+  }
+
   #openTool(key: string, agentId: string): void {
     this.dispatchEvent(
       new CustomEvent('open-toolbar-dip', {
@@ -1445,7 +1474,7 @@ export class SliccChat extends ThemedElement {
     agent: Agent | undefined
   ): TemplateResult | typeof nothing {
     if (items.length)
-      return html`<swc-conversation-thread>${repeat(
+      return html`<swc-conversation-thread @keydown=${this.#hover.key}>${repeat(
         items,
         ([key]) => key,
         ([, item]) => item
@@ -1473,6 +1502,7 @@ export class SliccChat extends ThemedElement {
     this.#handlers.readOnly = !!agent?.frozen || !!watch || !!seat;
     this.#handlers.agentId = agent?.id;
     this.#handlers.seat = seat?.label;
+    this.#handlers.unfurl = this.#unfurl(agent);
     const messages = agent ? (this.model?.agent.messages(agent.id) ?? []) : [];
     this.#tail = messages.at(-1)?.id ?? '';
     const asking = this.#places(
@@ -1504,6 +1534,10 @@ export class SliccChat extends ThemedElement {
           @touchmove=${this.#intent}
           @keydown=${this.#intent}
           @pointerdown=${this.#hold}
+          @pointerover=${this.#hover.over}
+          @pointerout=${this.#hover.out}
+          @focusin=${this.#hover.focus}
+          @focusout=${this.#hover.blur}
         >
           <div class="column" @keydown=${this.#keys}>
             ${older}
@@ -1512,6 +1546,7 @@ export class SliccChat extends ThemedElement {
         </div>
         ${this.behind ? this.#latest(seen < 0 ? 0 : keys.length - 1 - seen) : nothing}
       </div>
+      ${this.#hover.render()}
       ${
         this.dropping
           ? html`<swc-dropzone dragged size="l" aria-label="Attach files" dragged-message="" data-surface="drop">

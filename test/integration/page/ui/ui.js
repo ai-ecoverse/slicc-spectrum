@@ -88,6 +88,7 @@ const model = createDummyModel({
   budget: params.get('budget') ?? 'plain',
   older: params.get('older') ?? 'off',
   memory: params.get('memory') ?? 'legacy',
+  previews: params.get('previews') ?? 'fixtures',
 });
 if (params.has('color')) model.settings.update({ color: params.get('color') });
 const app = document.querySelector('slicc-app');

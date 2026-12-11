@@ -47,7 +47,8 @@ import type {
 import { ansi, type Surface } from './ansi.ts';
 import { end } from './command.ts';
 import { type DipPlaces, dipPlace } from './dip-places.ts';
-import { type DipSurface, dipCount, markdown } from './markdown.ts';
+import { linkPlan, type Unfurl } from './link-plan.ts';
+import { type DipSurface, dipCount, type LinkCard, markdown } from './markdown.ts';
 import { type Copied, signInDetails, signInText } from './sign-in.ts';
 import { toolResult, toolResultCss } from './tool-exit.ts';
 import { headline } from './tool-title.ts';
@@ -76,6 +77,8 @@ export interface Handlers {
   runs?: ViewSet;
   detail?: { has(id: string): boolean; toggle(id: string): void };
   dip?(source: string, index: number, surface: DipSurface): TemplateResult;
+  card?: LinkCard;
+  unfurl?: Unfurl;
   places?: DipPlaces;
   commands?: {
     seen(id: string): boolean;
@@ -622,7 +625,7 @@ function part(
         dip &&
         ((source: string, index: number, surface: DipSurface) =>
           dip(source, offset + index, surface));
-      return html`<div class="text markdown">${markdown(entry.text, { streaming, dip: render })}</div>`;
+      return html`<div class="text markdown">${markdown(entry.text, { streaming, dip: render, card: handlers.card })}</div>`;
     }
     case 'thinking':
       return html`<div class="thinking">${entry.text}</div>`;
@@ -824,6 +827,7 @@ export function assistant(
     ? `${message.usage.input.toLocaleString('en')} in · ${message.usage.output.toLocaleString('en')} out · $${message.usage.cost.toFixed(2)}`
     : '';
   const failed = message.status === 'error';
+  const plan = linkPlan(message, handlers.unfurl);
   return html`<swc-conversation-turn type="system" class="message assistant" accessible-label=${`Reply from ${name}`} aria-description=${usage || nothing} data-id=${message.id} data-status=${message.status}>
     <div class="reply" title=${(!stamp && !model && usage) || nothing}>
       ${
@@ -858,10 +862,12 @@ export function assistant(
             copySignIn: (account, _id, code) => handlers.copySignIn?.(account, message.id, code),
             dropping: () => handlers.dropping(message.id),
             dip: dipper(message, handlers),
+            card: plan?.card,
           },
           showThinking,
           message.status === 'streaming'
         )}
+        ${plan?.tail ?? nothing}
         ${sources(message.parts)}
         ${suggestions(suggestion, handlers)}
       </swc-system-message>
