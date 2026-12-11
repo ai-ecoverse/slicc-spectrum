@@ -676,7 +676,10 @@ export class SliccSprinkle extends ThemedElement {
     } else if (data.type === 'slicc-frame') {
       await this.#frameCall(frame, source, data);
     } else {
-      if (data.type === 'slicc-ready') this.#closeFrames(false);
+      if (data.type === 'slicc-ready') {
+        this.#loaded.delete(frame);
+        this.#closeFrames(false);
+      }
       await frameChrome(source, data, this.color);
     }
   };
@@ -810,6 +813,14 @@ export class SliccSprinkle extends ThemedElement {
         '*'
       );
   }
+
+  #loaded = new WeakSet<EventTarget>();
+
+  #load = (event: Event) => {
+    const frame = event.currentTarget as EventTarget;
+    if (this.#loaded.has(frame)) this.#closeFrames(true);
+    else this.#loaded.add(frame);
+  };
 
   #ownerChanged = () => {
     if (this.#frames.size) this.requestUpdate();
@@ -1059,7 +1070,7 @@ export class SliccSprinkle extends ThemedElement {
     const style = `color-scheme:${this.color};${this.inline ? `height:${this.height}px;` : ''}`;
     const frame = html`${keyed(
       this.#mounts,
-      html`<iframe title=${data.title} sandbox="allow-scripts allow-forms" ?inert=${watch} style=${style} .srcdoc=${this.#document(data, state)}></iframe>`
+      html`<iframe title=${data.title} sandbox="allow-scripts allow-forms" ?inert=${watch} style=${style} @load=${this.#load} .srcdoc=${this.#document(data, state)}></iframe>`
     )}`;
     const pages = repeat(
       [...this.#frames.values()],

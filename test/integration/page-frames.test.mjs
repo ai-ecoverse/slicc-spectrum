@@ -636,3 +636,68 @@ test('freezing the owner cone closes its page frames at once', async (t) => {
     ]
   );
 });
+
+test('a sprinkle that navigates its own frame away closes its page frames', async (t) => {
+  const { page, run } = await open(t);
+  const id = await run(
+    `return slicc.frame.open({ url: ${JSON.stringify(`${origin}/tides.html?name=left`)}, rect: { x: 0, y: 0, width: 160, height: 100 } });`
+  );
+  await page.until(() => window.paged().length === 1);
+  await sleep(300);
+  assert.equal(await page.evaluate(() => window.paged().length), 1);
+  await run(
+    `setTimeout(() => location.assign(${JSON.stringify(`${origin}/elsewhere`)}), 10); return true;`
+  );
+  await page.until(() => window.paged().length === 0);
+  assert.deepEqual(
+    (await page.evaluate(() => window.frameLog)).map((entry) => [entry.op, entry.frame]),
+    [
+      ['open', id],
+      ['close', id],
+    ]
+  );
+});
+
+test('a sprinkle that opens a frame while it loads keeps it, also after its own reload', async (t) => {
+  const { page } = await open(t);
+  await page.evaluate((url) => {
+    const sprinkles = window.model.sprinkles;
+    const list = sprinkles.list.bind(sprinkles);
+    const early = `<!DOCTYPE html><html><head><title>Early</title></head><body><script>
+      window.early = slicc.frame.open({ url: ${JSON.stringify(url)}, rect: { x: 0, y: 0, width: 160, height: 100 } });
+      addEventListener('message', (event) => {
+        if (event.source === parent && event.data?.type === 'reload-early') location.reload();
+      });
+    </script></body></html>`;
+    sprinkles.list = () => [
+      ...list().filter((entry) => entry.id !== 'review'),
+      {
+        id: 'review',
+        name: 'review',
+        title: 'Review',
+        icon: 'scan-eye',
+        agentId: 'cone-sliccy',
+        html: early,
+      },
+    ];
+    window.review.requestUpdate();
+    window.review.remove();
+    document.body.append(window.review);
+  }, `${origin}/tides.html?name=early`);
+  await page.until(() => window.paged().length === 1);
+  await sleep(500);
+  assert.equal(await page.evaluate(() => window.paged().length), 1);
+  const first = await page.evaluate(() => window.paged()[0].id);
+  await page.evaluate(() =>
+    window.review.shadowRoot
+      .querySelector('.stage > iframe')
+      .contentWindow.postMessage({ type: 'reload-early' }, '*')
+  );
+  await page.until((first) => window.paged().length === 1 && window.paged()[0].id !== first, first);
+  await sleep(500);
+  assert.equal(await page.evaluate(() => window.paged().length), 1);
+  assert.deepEqual(
+    (await page.evaluate(() => window.frameLog)).map((entry) => entry.op),
+    ['open', 'close', 'open']
+  );
+});
