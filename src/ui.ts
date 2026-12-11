@@ -15,6 +15,7 @@ import { SliccFollow } from './app/follow.ts';
 import { SliccFreezer } from './app/freezer.ts';
 import { SliccFreezerImport } from './app/freezer-import.ts';
 import { SliccGuestInvite } from './app/guests.ts';
+import { SliccLinkCard } from './app/link-card.ts';
 import { SliccLive } from './app/live.ts';
 import { SliccLucide } from './app/lucide.ts';
 import { SliccMemory } from './app/memory.ts';
@@ -134,6 +135,7 @@ const elements: Record<string, CustomElementConstructor> = {
   'slicc-confirm': SliccConfirm,
   'slicc-prompt': SliccPrompt,
   'slicc-guest-invite': SliccGuestInvite,
+  'slicc-link-card': SliccLinkCard,
   'slicc-app': SliccApp,
 };
 

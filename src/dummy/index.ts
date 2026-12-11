@@ -23,6 +23,7 @@ import {
   type TailnetScenario,
 } from './network.ts';
 import { DummyNotices, type NoticeScenario, readOnlyText, startingText } from './notices.ts';
+import { DummyPreviews } from './previews.ts';
 import { providerAccounts, providerFixtures } from './providers.ts';
 import {
   type DummyLogin,
@@ -86,6 +87,7 @@ export interface DummyOptions {
   budget?: BudgetScenario;
   older?: 'paged' | 'off';
   memory?: MemoryStyle;
+  previews?: 'fixtures' | 'off';
 }
 
 export interface DummyModel extends SliccModel {
@@ -103,6 +105,7 @@ export interface DummyModel extends SliccModel {
   vault?: DummyVault;
   guests?: DummyGuests;
   support?: DummySupport;
+  previews?: DummyPreviews;
 }
 
 export function vaultAccounts(accounts: readonly Account[]): Account[] {
@@ -280,6 +283,7 @@ export function createDummyModel({
   budget = 'plain',
   older = 'off',
   memory: memoryStyle = 'legacy',
+  previews = 'fixtures',
 }: DummyOptions = {}): DummyModel {
   const time = clock(delay);
   const capturePortsOn = capturePorts(capture, live, switches, time);
@@ -371,6 +375,7 @@ export function createDummyModel({
     ...(vaultPort ? { vault: vaultPort } : {}),
     ...guestsPort(guests, time),
     ...(support === 'off' ? {} : { support: new DummySupport(support, time) }),
+    ...(previews === 'off' ? {} : { previews: new DummyPreviews(time) }),
   };
   base.vault?.on('status', (status) => {
     if (!status.locked && agent.hold()?.reason === 'locked') agent.setHold(null);

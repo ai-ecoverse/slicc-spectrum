@@ -2711,6 +2711,7 @@ export class SliccSettings extends ThemedElement {
         <div class="switches">
           <sp-switch ?checked=${value.sendOnEnter} data-setting="sendOnEnter" @change=${(e: Event) => this.#update({ sendOnEnter: this.#checked(e) })}>Enter sends, Shift+Enter adds a line</sp-switch>
           <sp-switch ?checked=${value.showThinking} data-setting="showThinking" @change=${(e: Event) => this.#update({ showThinking: this.#checked(e) })}>Show thinking</sp-switch>
+          ${this.model?.previews ? html`<sp-switch ?checked=${value.linkPreviews !== false} data-setting="linkPreviews" @change=${(e: Event) => this.#update({ linkPreviews: this.#checked(e) })}>Show link previews</sp-switch>` : nothing}
           ${speech() ? html`<sp-switch ?checked=${value.pushToTalk ?? false} data-setting="pushToTalk" @change=${(e: Event) => this.#update({ pushToTalk: this.#checked(e) })}>Push to talk: hold Alt+M to dictate</sp-switch>` : nothing}
         </div>
       </div>

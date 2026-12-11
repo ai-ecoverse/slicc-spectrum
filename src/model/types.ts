@@ -519,6 +519,7 @@ export interface Settings {
   pushToTalk?: boolean;
   showThinking: boolean;
   diffStyle: 'unified' | 'split';
+  linkPreviews?: boolean;
 }
 
 export type AccountStatus = 'connected' | 'expired' | 'disconnected' | 'signing-in';
@@ -2183,6 +2184,43 @@ export interface SupportPort extends Subscribable<SupportEvents> {
   signOut?(): Promise<void>;
 }
 
+export type PreviewKind =
+  | 'page'
+  | 'article'
+  | 'video'
+  | 'post'
+  | 'image'
+  | 'file'
+  | 'package'
+  | 'repository';
+
+export interface PreviewImage {
+  src: string;
+  width?: number;
+  height?: number;
+  alt?: string;
+}
+
+export interface LinkPreview {
+  url: string;
+  title: string;
+  description?: string;
+  site?: string;
+  kind?: PreviewKind;
+  image?: PreviewImage;
+  large?: boolean;
+  favicon?: string;
+  author?: string;
+  published?: string;
+  size?: number;
+  mediaType?: string;
+  detail?: string;
+}
+
+export interface PreviewPort {
+  preview(url: string): Promise<LinkPreview | null>;
+}
+
 export interface SliccModel {
   agent: AgentPort;
   files: FilePort;
@@ -2207,4 +2245,5 @@ export interface SliccModel {
   guests?: GuestPort;
   seat?: Seat;
   support?: SupportPort;
+  previews?: PreviewPort;
 }
