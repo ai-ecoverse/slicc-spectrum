@@ -813,13 +813,13 @@ The sprinkle frame can't hold the page itself: a frame nested in it inherits its
 So `<slicc-sprinkle>` renders the page in a `<slicc-framebuster>` (from `@ai-ecoverse/slicc-webcomponents`) beside the sprinkle's frame, in its own shadow root, where the page keeps its own origin, and the sprinkle only places it and gets its annotations.
 `slicc.frame` exists when the `sprinkles` port has `frameOpen`:
 
-- `slicc.frame.open({ url, rect })` resolves with the frame's id. `url` is an absolute `http:` or `https:` URL without a user name or password, and never the app's own origin; `rect` is `{ x, y, width, height }` in CSS pixels of the sprinkle's viewport (each a finite number, clamped to 0 to 16,384).
+- `slicc.frame.open({ url, rect })` resolves with the frame's id. `url` is an absolute `http:` or `https:` URL without a user name or password, and never the app's own origin; `rect` is `{ x, y, width, height }` in CSS pixels of the sprinkle's viewport (each a finite number, clamped to 0 to 16,384), and at least 120 by 80 pixels of it must be inside the sprinkle's frame, so a sprinkle can't load a page out of sight or as a speck over its own content; `open` and `move` reject otherwise ("A page frame needs at least 120 by 80 pixels inside the sprinkle.").
 - `slicc.frame.move(id, rect)` moves it, `slicc.frame.close(id)` closes it, and `slicc.frame.show(id, annotations)` shows existing annotations in the page.
 - `slicc.frame.on('annotations', ({ frame, annotations }) => …)` gets each batch the user sends from the page, and `slicc.frame.on('closed', ({ frame }) => …)` a frame the app closed; both return a function that removes the listener.
 
 The page sits above the sprinkle's frame, at `rect`, clipped to that frame's box, so the sprinkle can't draw over it.
 `open` resolves once the port has let the frame load (below), and rejects with "There is no page frame here." when `slicc-framebuster` isn't defined, with `read-only` on a read-only, watch-only, frozen or guest sprinkle, past 4 frames per sprinkle, with the port's error when `frameOpen` refuses, and with "The page frame was refused: {reason}." when the component refuses it; `move`, `close` and `show` reject for an id that isn't open.
-The app closes every frame when the sprinkle's frame loads again, when the sprinkle goes or becomes read-only, when the component refuses an open frame (those three with `closed`), and when the element leaves the page.
+The app closes every frame when the sprinkle's frame loads again, when the sprinkle goes or becomes read-only (its owner cone frozen included, at once), when the component refuses an open frame (those three with `closed`), and when the element leaves the page.
 
 An annotation has the shape of mcpcat's Browser Annotation API: an object with an `id` of 1 to 64 characters and a `kind` of `element`, `page`, `text` or `virtual`, plus what the page sends (`url`, `title`, `target`, `text`, `metadata`, `comment`, `controls`, `createdAt`, …), at most 64 KiB of JSON.
 Each batch, from the page or for `show`, is cut to its first 200, copied as JSON, and anything else is dropped; an empty batch goes nowhere.
@@ -830,7 +830,7 @@ The page's own messages to the app's window (`parent` or `top`) reach no sprinkl
 The sandbox and the page side of the annotations are the component's; the headers that refuse framing (`X-Frame-Options`, CSP `frame-ancestors`) are lifted by the port, only for that frame.
 
 The element talks to `<slicc-framebuster>` as that component defines it: it creates one per frame with `data-frame` (the frame's id), `label` ("Page from {host}"), its `left`, `top`, `width` and `height`, a `host` and its listeners, and sets `src` last; it calls `show(annotations)` for `show`, and removes the element to close it.
-The component calls `host.allow(request)` before it loads `src`, and the element turns that into `frameOpen(sprinkle, { frame, url, name })` (`name` is the request's `frameName`, the inner frame's `name`, which a CDP host can find the frame by) and hands the component what it resolves with; `host.release(request)` becomes `frameClose(sprinkle, frame)`, and so does closing a frame the component hasn't released.
+The component calls `host.allow(request)` before it loads `src`, and the element turns that into `frameOpen(sprinkle, { frame, url, name })` (`name` is the request's `frameName`, the inner frame's `name`, which a CDP host can find the frame by) and hands the component what it resolves with; `host.release(request)` becomes `frameClose(sprinkle, frame)`, one for each `allow` with that request's `id` that resolved, and so does closing a frame the component hasn't released.
 It relays each `slicc-framebuster-annotations` event's `detail.annotations`, and a `slicc-framebuster-refused` event (`detail.reason`) closes the frame.
 
 ### Panel command

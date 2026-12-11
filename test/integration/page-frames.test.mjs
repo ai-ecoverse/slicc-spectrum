@@ -460,7 +460,7 @@ test('the framed page reaches neither the sprinkle nor SLICC', async (t) => {
 test('open refuses what it should, and frames close with the sprinkle frame', async (t) => {
   const { page, run } = await open(t);
   const url = `${origin}/tides.html?name=limits`;
-  const rect = '{ x: 0, y: 0, width: 100, height: 80 }';
+  const rect = '{ x: 0, y: 0, width: 160, height: 100 }';
   const refused = await run(`
     const why = (options) => slicc.frame.open(options).then((id) => 'opened ' + id, (error) => error.message);
     return {
@@ -470,6 +470,9 @@ test('open refuses what it should, and frames close with the sprinkle frame', as
       user: await why({ url: ${JSON.stringify(url.replace('http://', 'http://who:pw@'))}, rect: ${rect} }),
       relative: await why({ url: '/tides.html', rect: ${rect} }),
       rect: await why({ url: ${JSON.stringify(url)}, rect: { x: 0, y: 0, width: 'wide', height: 80 } }),
+      tiny: await why({ url: ${JSON.stringify(url)}, rect: { x: 0, y: 0, width: 20, height: 20 } }),
+      outside: await why({ url: ${JSON.stringify(url)}, rect: { x: 400, y: 0, width: 300, height: 200 } }),
+      below: await why({ url: ${JSON.stringify(url)}, rect: { x: 0, y: 300, width: 300, height: 200 } }),
       none: await why(),
       unknown: await slicc.frame.close('frame-nope').catch((error) => error.message),
       odd: await new Promise((resolve) => {
@@ -490,6 +493,9 @@ test('open refuses what it should, and frames close with the sprinkle frame', as
     user: 'slicc.frame.open needs an absolute http or https URL.',
     relative: 'slicc.frame.open needs an absolute http or https URL.',
     rect: 'slicc.frame needs a rect of finite numbers: { x, y, width, height }.',
+    tiny: 'A page frame needs at least 120 by 80 pixels inside the sprinkle.',
+    outside: 'A page frame needs at least 120 by 80 pixels inside the sprinkle.',
+    below: 'A page frame needs at least 120 by 80 pixels inside the sprinkle.',
     none: 'slicc.frame.open needs an absolute http or https URL.',
     unknown: 'There is no such page frame.',
     odd: 'slicc.frame has no such call.',
@@ -513,6 +519,13 @@ test('open refuses what it should, and frames close with the sprinkle frame', as
     'A sprinkle can open at most 4 page frames.'
   );
   await page.until(() => window.paged().length === 4);
+  assert.equal(
+    await run(
+      `return slicc.frame.move(${JSON.stringify(ids[0])}, { x: 470, y: 0, width: 300, height: 200 }).catch((error) => error.message);`
+    ),
+    'A page frame needs at least 120 by 80 pixels inside the sprinkle.'
+  );
+  assert.deepEqual((await page.evaluate(() => window.paged()))[0].rect, [0, 0, 160, 100]);
   await page.evaluate(() => {
     window.review.readonly = true;
   });
@@ -560,7 +573,7 @@ test('without the component, open rejects and asks the port nothing', async (t) 
   const { page, run } = await open(t, { component: false });
   assert.equal(
     await run(
-      `return slicc.frame.open({ url: ${JSON.stringify(`${origin}/tides.html?name=missing`)}, rect: { x: 0, y: 0, width: 10, height: 10 } }).catch((error) => error.message);`
+      `return slicc.frame.open({ url: ${JSON.stringify(`${origin}/tides.html?name=missing`)}, rect: { x: 0, y: 0, width: 160, height: 100 } }).catch((error) => error.message);`
     ),
     'There is no page frame here.'
   );
@@ -571,7 +584,7 @@ test('a port that refuses the page rejects open and renders nothing', async (t) 
   const { page, run } = await open(t, { refuse: 'This page is not allowed here.' });
   assert.equal(
     await run(
-      `return slicc.frame.open({ url: ${JSON.stringify(`${origin}/tides.html?name=refused`)}, rect: { x: 0, y: 0, width: 10, height: 10 } }).catch((error) => error.message);`
+      `return slicc.frame.open({ url: ${JSON.stringify(`${origin}/tides.html?name=refused`)}, rect: { x: 0, y: 0, width: 160, height: 100 } }).catch((error) => error.message);`
     ),
     'This page is not allowed here.'
   );
@@ -586,15 +599,33 @@ test('a frame the component refuses rejects open, or closes and tells the sprink
   const { page, run } = await open(t);
   assert.equal(
     await run(
-      `return slicc.frame.open({ url: ${JSON.stringify(`${origin}/tides.html?name=refuse-me`)}, rect: { x: 0, y: 0, width: 10, height: 10 } }).catch((error) => error.message);`
+      `return slicc.frame.open({ url: ${JSON.stringify(`${origin}/tides.html?name=refuse-me`)}, rect: { x: 0, y: 0, width: 160, height: 100 } }).catch((error) => error.message);`
     ),
     'The page frame was refused: invalid-url.'
   );
   assert.deepEqual(await page.evaluate(() => [window.paged(), window.frameLog]), [[], []]);
   const id = await run(
-    `return slicc.frame.open({ url: ${JSON.stringify(`${origin}/tides.html?name=later`)}, rect: { x: 0, y: 0, width: 10, height: 10 } });`
+    `return slicc.frame.open({ url: ${JSON.stringify(`${origin}/tides.html?name=later`)}, rect: { x: 0, y: 0, width: 160, height: 100 } });`
   );
   await page.evaluate(() => window.framebusters.at(-1).refuse('same-origin-document'));
+  await page.until(() => window.paged().length === 0);
+  assert.deepEqual(await run('return shut;'), [id]);
+  assert.deepEqual(
+    (await page.evaluate(() => window.frameLog)).map((entry) => [entry.op, entry.frame]),
+    [
+      ['open', id],
+      ['close', id],
+    ]
+  );
+});
+
+test('freezing the owner cone closes its page frames at once', async (t) => {
+  const { page, run } = await open(t);
+  const id = await run(
+    `return slicc.frame.open({ url: ${JSON.stringify(`${origin}/tides.html?name=frozen`)}, rect: { x: 0, y: 0, width: 160, height: 100 } });`
+  );
+  await page.until(() => window.paged().length === 1);
+  await page.evaluate(() => window.model.agent.freeze('cone-sliccy'));
   await page.until(() => window.paged().length === 0);
   assert.deepEqual(await run('return shut;'), [id]);
   assert.deepEqual(

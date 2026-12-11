@@ -23,6 +23,7 @@ import {
   type FrameRect,
   frameBridge,
   frameLimit,
+  frameMinimum,
   frameRect,
   frameTag,
   frameUrl,
@@ -470,6 +471,7 @@ export const frameGone = 'There is no such page frame.';
 export const frameUnknown = 'slicc.frame has no such call.';
 export const frameEarly = 'The page frame closed before it opened.';
 export const frameMany = `A sprinkle can open at most ${frameLimit} page frames.`;
+export const frameSmall = `A page frame needs at least ${frameMinimum.width} by ${frameMinimum.height} pixels inside the sprinkle.`;
 
 export function frameRefused(reason: unknown): string {
   const known = typeof reason === 'string' && /^[a-z-]{1,64}$/.test(reason);
@@ -486,6 +488,14 @@ export function requestName(request: unknown): string {
   return typeof name === 'string' ? name : '';
 }
 
+export function placed(frame: HTMLElement, value: unknown): FrameRect {
+  const rect = frameRect(value);
+  const wide = Math.min(rect.x + rect.width, frame.clientWidth) - rect.x;
+  const tall = Math.min(rect.y + rect.height, frame.clientHeight) - rect.y;
+  if (wide < frameMinimum.width || tall < frameMinimum.height) throw new Error(frameSmall);
+  return rect;
+}
+
 type FrameOpen = NonNullable<SprinklePort['frameOpen']>;
 
 interface PageFrame {
@@ -498,7 +508,7 @@ interface PageFrame {
   rect: FrameRect;
   opened: boolean;
   settle: { resolve: (id: string) => void; reject: (error: unknown) => void };
-  held: Set<string>;
+  held: string[];
   pins: Annotation[];
   pinned: boolean;
   host: { allow(request: unknown): Promise<unknown>; release(request: unknown): void };
@@ -664,7 +674,7 @@ export class SliccSprinkle extends ThemedElement {
     } else if (data.type === 'slicc-reload') {
       this.#reload();
     } else if (data.type === 'slicc-frame') {
-      await this.#frameCall(source, data);
+      await this.#frameCall(frame, source, data);
     } else {
       if (data.type === 'slicc-ready') this.#closeFrames(false);
       await frameChrome(source, data, this.color);
@@ -679,23 +689,24 @@ export class SliccSprinkle extends ThemedElement {
   #frameTag = Math.random().toString(36).slice(2);
   #frameCount = 0;
 
-  async #frameCall(source: Window, data: FrameMessage): Promise<void> {
+  async #frameCall(frame: HTMLIFrameElement, source: Window, data: FrameMessage): Promise<void> {
     const reply = (answer: { value?: unknown; error?: string }) =>
       source.postMessage({ type: 'slicc-frame-result', id: data.id, ...answer }, '*');
     try {
-      reply({ value: await this.#frameOp(data.op, Array.isArray(data.args) ? data.args : []) });
+      const args = Array.isArray(data.args) ? data.args : [];
+      reply({ value: await this.#frameOp(frame, data.op, args) });
     } catch (error) {
       reply({ error: failure(error) });
     }
   }
 
-  async #frameOp(op: unknown, args: unknown[]): Promise<unknown> {
-    if (op === 'open') return this.#openFrame(args[0]);
+  async #frameOp(frame: HTMLIFrameElement, op: unknown, args: unknown[]): Promise<unknown> {
+    if (op === 'open') return this.#openFrame(frame, args[0]);
     if (op !== 'move' && op !== 'close' && op !== 'show') throw new Error(frameUnknown);
     const entry = typeof args[0] === 'string' ? this.#frames.get(args[0]) : undefined;
     if (!entry) throw new Error(frameGone);
     if (op === 'close') this.#dropFrame(entry, false);
-    else if (op === 'move') entry.rect = frameRect(args[1]);
+    else if (op === 'move') entry.rect = placed(frame, args[1]);
     else {
       entry.pins = annotationBatch(args[1]);
       entry.pinned = false;
@@ -704,7 +715,7 @@ export class SliccSprinkle extends ThemedElement {
     return null;
   }
 
-  async #openFrame(options: unknown): Promise<string> {
+  async #openFrame(frame: HTMLIFrameElement, options: unknown): Promise<string> {
     const port = this.model?.sprinkles;
     const open = port?.frameOpen;
     if (!port || !open || !customElements.get(frameTag)) throw new Error(frameMissing);
@@ -714,7 +725,7 @@ export class SliccSprinkle extends ThemedElement {
       unknown
     >;
     const url = frameUrl(given.url, location.origin);
-    const rect = frameRect(given.rect);
+    const rect = placed(frame, given.rect);
     if (this.#frames.size >= frameLimit) throw new Error(frameMany);
     const id = `frame-${this.#frameTag}-${++this.#frameCount}`;
     return new Promise<string>((resolve, reject) => {
@@ -728,7 +739,7 @@ export class SliccSprinkle extends ThemedElement {
         rect,
         opened: false,
         settle: { resolve, reject },
-        held: new Set(),
+        held: [],
         pins: [],
         pinned: true,
         host: {
@@ -757,7 +768,7 @@ export class SliccSprinkle extends ThemedElement {
       entry.port.frameClose?.(entry.sprinkle, entry.id);
       throw new Error(frameEarly);
     }
-    entry.held.add(requestKey(request));
+    entry.held.push(requestKey(request));
     if (!entry.opened) {
       entry.opened = true;
       entry.settle.resolve(entry.id);
@@ -766,7 +777,10 @@ export class SliccSprinkle extends ThemedElement {
   }
 
   #release(entry: PageFrame, key: string): void {
-    if (entry.held.delete(key)) entry.port.frameClose?.(entry.sprinkle, entry.id);
+    const at = entry.held.indexOf(key);
+    if (at < 0) return;
+    entry.held.splice(at, 1);
+    entry.port.frameClose?.(entry.sprinkle, entry.id);
   }
 
   #refused(entry: PageFrame, event: Event): void {
@@ -796,6 +810,10 @@ export class SliccSprinkle extends ThemedElement {
         '*'
       );
   }
+
+  #ownerChanged = () => {
+    if (this.#frames.size) this.requestUpdate();
+  };
 
   #closeFrames(tell: boolean): void {
     for (const entry of [...this.#frames.values()]) this.#dropFrame(entry, tell);
@@ -966,6 +984,8 @@ export class SliccSprinkle extends ThemedElement {
       () => this.#closeAll(),
       () => this.#closeFrames(false),
       model.sprinkles.on('sprinkles', () => this.requestUpdate()),
+      model.agent.on('agents', this.#ownerChanged),
+      model.agent.on('frozen', this.#ownerChanged),
       this.#dips.on('change', () => this.requestUpdate()),
       ...onWatch(model, () => this.requestUpdate()),
     ];

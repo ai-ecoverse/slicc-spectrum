@@ -56,6 +56,8 @@ export const frameTag = 'slicc-framebuster';
 
 export const frameLimit = 4;
 
+export const frameMinimum = { width: 120, height: 80 };
+
 export const annotationLimit = 200;
 
 export const annotationBytes = 65536;
