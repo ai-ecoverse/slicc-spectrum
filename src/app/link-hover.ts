@@ -167,7 +167,7 @@ export class LinkHover {
 
   #leave = (): void => {
     clearTimeout(this.#closing);
-    this.#closing = setTimeout(() => this.close(), LinkHover.closeAfter);
+    this.#closing = setTimeout(this.#hide, LinkHover.closeAfter);
   };
 
   #stay = (): void => {
@@ -219,9 +219,13 @@ export class LinkHover {
   };
 
   close = (): void => {
-    clearTimeout(this.#closing);
     clearTimeout(this.#opening);
     this.#pending = null;
+    this.#hide();
+  };
+
+  #hide = (): void => {
+    clearTimeout(this.#closing);
     this.#inside = false;
     if (!this.#shown) return;
     this.#unhint();
