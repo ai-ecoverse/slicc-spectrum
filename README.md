@@ -614,7 +614,7 @@ A rejection shows the error card with its sentence (a check without a `preview` 
 A SLICC sprinkle (`.shtml`), as a panel or, with `inline`, as a dip in the chat that grows to fit, even when it loads out of view (the frame measures itself on load, after icons and fonts arrive, and on every resize).
 A dip has a tab-like handle: drag it into the dock (or onto a rail, or use its open-as-panel button, `data-action="detach-sprinkle"`, an extra-small action button whose tap target pads out to 24 × 24 px on a coarse pointer while it looks the same) and it lives on as a sprinkle panel, with a note in the chat where it was and a **Show** button (`data-action="show-sprinkle"`) that brings the panel forward; which dips are out is saved in `slicc-ui.dips`.
 It runs in a sandboxed frame (`allow-scripts allow-forms`) with SLICC's sprinkle theme (the `--s2-*` tokens and `.sprinkle-*` classes), the app's fonts, and Lucide icons (`<i data-lucide>`, `LucideIcons.render()`).
-It talks back through `slicc.lick({ action, data })`, which reaches the owning cone as a `sprinkle` lick, and, when the port has `call`, reads files, keeps state and runs its own `cgi-bin/` scripts (see [Sprinkle bridge](#sprinkle-bridge)).
+It talks back through `slicc.lick({ action, data })`, which reaches the owning cone as a `sprinkle` lick, and, when the port has `call`, reads files, keeps state and runs its own `cgi-bin/` scripts (see [Sprinkle bridge](#sprinkle-bridge)), and, when the port has `frameOpen`, shows web pages beside it (see [Page frames](#page-frames)).
 Panel sprinkles sit at the top of the right rail with their Lucide icon.
 On a guest's page (the model's `seat` set), every sprinkle, inline or panel, is view only: its frame is inert, it says "View only on this device", its licks and `setState` calls go nowhere, and its `cgi-bin/` answers every request with a `403`.
 
@@ -806,6 +806,33 @@ The element sends `cgi` with its own sprinkle id, never one from the frame, post
 A guest seat gets a `403` for every request, a frame without `call` a `404`, and a read-only, watch-only or frozen frame may `GET` and `HEAD`; any other method gets a `403` without reaching the port.
 The port does every other check (paths, ownership, limits).
 
+#### Page frames
+
+A sprinkle can show any web page next to its own content with `slicc.frame`, for example to review a page and get what the user annotates on it.
+The sprinkle frame can't hold the page itself: a frame nested in it inherits its `allow-scripts allow-forms` sandbox and opaque origin, so the page would get no cookies or storage, and many sites break.
+So `<slicc-sprinkle>` renders the page in a `<slicc-framebuster>` (from `@ai-ecoverse/slicc-webcomponents`) beside the sprinkle's frame, in its own shadow root, where the page keeps its own origin, and the sprinkle only places it and gets its annotations.
+`slicc.frame` exists when the `sprinkles` port has `frameOpen`:
+
+- `slicc.frame.open({ url, rect })` resolves with the frame's id. `url` is an absolute `http:` or `https:` URL without a user name or password, and never the app's own origin; `rect` is `{ x, y, width, height }` in CSS pixels of the sprinkle's viewport (each a finite number, clamped to 0 to 16,384).
+- `slicc.frame.move(id, rect)` moves it, `slicc.frame.close(id)` closes it, and `slicc.frame.show(id, annotations)` shows existing annotations in the page.
+- `slicc.frame.on('annotations', ({ frame, annotations }) => …)` gets each batch the user sends from the page, and `slicc.frame.on('closed', ({ frame }) => …)` a frame the app closed; both return a function that removes the listener.
+
+The page sits above the sprinkle's frame, at `rect`, clipped to that frame's box, so the sprinkle can't draw over it.
+`open` resolves once the port has let the frame load (below), and rejects with "There is no page frame here." when `slicc-framebuster` isn't defined, with `read-only` on a read-only, watch-only, frozen or guest sprinkle, past 4 frames per sprinkle, with the port's error when `frameOpen` refuses, and with "The page frame was refused: {reason}." when the component refuses it; `move`, `close` and `show` reject for an id that isn't open.
+The app closes every frame when the sprinkle's frame loads again, when the sprinkle goes or becomes read-only, when the component refuses an open frame (those three with `closed`), and when the element leaves the page.
+
+An annotation has the shape of mcpcat's Browser Annotation API: an object with an `id` of 1 to 64 characters and a `kind` of `element`, `page`, `text` or `virtual`, plus what the page sends (`url`, `title`, `target`, `text`, `metadata`, `comment`, `controls`, `createdAt`, …), at most 64 KiB of JSON.
+Each batch, from the page or for `show`, is cut to its first 200, copied as JSON, and anything else is dropped; an empty batch goes nowhere.
+A batch doesn't lick the cone: the agent gets annotations from mcpcat, which runs a command per batch, and a sprinkle that wants to tell its cone still calls `slicc.lick()`.
+
+Nothing else passes between them: the page gets its `src`, its size and the annotations from `show`, and the sprinkle gets annotation batches.
+The page's own messages to the app's window (`parent` or `top`) reach no sprinkle: the element only acts on messages from its own sprinkle's frame, and that frame's bridge only on its `parent`; the frames live in shadow roots, so the page can't list them (`top.frames.length` is 0), and their documents are cross-origin to it.
+The sandbox and the page side of the annotations are the component's; the headers that refuse framing (`X-Frame-Options`, CSP `frame-ancestors`) are lifted by the port, only for that frame.
+
+The element talks to `<slicc-framebuster>` as that component defines it: it creates one per frame with `data-frame` (the frame's id), `label` ("Page from {host}"), its `left`, `top`, `width` and `height`, a `host` and its listeners, and sets `src` last; it calls `show(annotations)` for `show`, and removes the element to close it.
+The component calls `host.allow(request)` before it loads `src`, and the element turns that into `frameOpen(sprinkle, { frame, url, name })` (`name` is the request's `frameName`, the inner frame's `name`, which a CDP host can find the frame by) and hands the component what it resolves with; `host.release(request)` becomes `frameClose(sprinkle, frame)`, and so does closing a frame the component hasn't released.
+It relays each `slicc-framebuster-annotations` event's `detail.annotations`, and a `slicc-framebuster-refused` event (`detail.reason`) closes the frame.
+
 ### Panel command
 
 `panelCommand(app, argv, caller)`, exported from `dist/slicc-ui.js`, runs `panel` for an agent or a terminal, so the agent can arrange the UI.
@@ -934,6 +961,7 @@ A sprinkle of another cone reads `{cone name} / {title}` in its tooltip, its lab
 The optional `call(id, method, args)` serves the [sprinkle bridge](#sprinkle-bridge) for sprinkle `id`: `readFile` and `exists` (`[path]`) resolve with a string and a boolean, `getState` (`[]`) with the saved value or `null`, and `setState` (`[value]`) once it is saved.
 `cgi` (`[{ method, path, query, headers, body }]`, with `headers` as `[name, value]` pairs and `body` base64 or `null`) resolves once the script's CGI headers are in, with `{ status, statusText, headers, body, done, stream }`; `cgiRead` (`[stream]`) long-polls for `{ body, done }`, and `cgiClose` (`[stream]`) stops the script (see [`cgi-bin/`](#cgi-bin)).
 The adapter owns path policy and keeps state per sprinkle; `<slicc-sprinkle>` awaits `getState` before it builds a frame, mirrors what the frame saves, and forwards only the first four methods from its own frame's `slicc-call`; the `cgi` ones only through its `fetch` and forms.
+The optional `frameOpen(id, { frame, url, name })` lets sprinkle `id` show `url` in page frame `frame`, whose inner frame is named `name` (see [Page frames](#page-frames)): it resolves once the host lifts `X-Frame-Options` and CSP `frame-ancestors` for that frame only (a declarativeNetRequest session rule with the extension, CDP `Fetch` with the CLI; the component loads `src` only after that), with whatever the component's host needs back, or rejects to refuse the URL, and the adapter owns the policy beyond the element's own checks, such as SLICC's other origins; `frameClose(id, frame)` takes the rule back, once for each `frameOpen` that resolved, however the frame closed. Without `frameOpen` a sprinkle has no `slicc.frame`.
 The optional `dip(ref, { action, data })` turns a dip's lick into a lick on the cone `ref.agentId` (`ref` is `{ agentId, messageId, index }`, whatever the dip's surface: inline, composer or toolbar), and the optional `dipCall(ref, method, args)` serves its `getState` (`[]`, the saved value or `null`; a rejection counts as `null`) and `setState` (`[value]`). Without `dip`, ` ```shtml `, ` ```shtml=composer ` and ` ```shtml=toolbar ` blocks stay code; without `dipCall`, a dip only licks.
 The dummy keeps state in memory and maps `/shared/x` to `/home/x` in its files, refusing anything outside `/home`; it answers every `cgi` with a canned `200` `application/json` (`X-Slicc-Cgi: dummy`) that echoes the method, path, query, content type and body, in two chunks; a dip's lick lands on its cone as a `Dip` lick, and dip state lives in memory under `dip:{agentId}/{messageId}/{index}`.
 A few dip licks get a scripted answer as a reply of their own (`dipReply` from `/dummy`): `deploy` with a `target` deploys there with a command, except `production`, which asks again with a composer dip ("Deploy to production?", `shipAsk`); its `ship` deploys (and runs the smoke tests when `smoke` is set) and `cancel` leaves it; `refresh` clears the forecast cache.

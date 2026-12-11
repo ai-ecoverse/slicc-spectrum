@@ -1,6 +1,7 @@
 import '@adobe/spectrum-wc/components/action-button/swc-action-button.js';
 import { css, html, nothing, type PropertyValues, svg, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
+import { repeat } from 'lit/directives/repeat.js';
 import type {
   SliccModel,
   Sprinkle,
@@ -16,6 +17,17 @@ import { Dips, dipsOf, dipType } from './dips.ts';
 import { onWatch, watchOnly } from './follow.ts';
 import { type FontFile, installedFonts } from './fonts.ts';
 import { icons } from './lucide.ts';
+import {
+  type Annotation,
+  annotationBatch,
+  type FrameRect,
+  frameBridge,
+  frameLimit,
+  frameRect,
+  frameTag,
+  frameUrl,
+  rectStyle,
+} from './page-frames.ts';
 import theme from './sprinkle-theme.css';
 import { sprinkleTokens } from './sprinkle-tokens.ts';
 
@@ -316,13 +328,18 @@ export function frameDocument(
   color: Color,
   name: string,
   state?: { value: unknown },
-  style = ''
+  style = '',
+  framed = false
 ): string {
   const scheme = `<style>${sprinkleTokens}${theme}${style}</style>`;
   const light = `<script>document.documentElement.classList.toggle('theme-light', ${color === 'light'});</script>`;
   const script = `<script data-name="${name.replace(/"/g, '&quot;')}">${bridge}</script>`;
   const injection =
-    light + scheme + script + (state ? `<script>${store(state.value)}</script>` : '');
+    light +
+    scheme +
+    script +
+    (state ? `<script>${store(state.value)}</script>` : '') +
+    (framed ? `<script>${frameBridge}</script>` : '');
   const head = source.match(/<head\b[^>]*>/i);
   if (!head || head.index === undefined) return injection + source;
   const at = head.index + head[0].length;
@@ -371,6 +388,7 @@ export interface FrameMessage {
   method?: unknown;
   args?: unknown;
   request?: unknown;
+  op?: unknown;
 }
 
 export async function frameChrome(source: Window, data: FrameMessage, color: Color): Promise<void> {
@@ -446,6 +464,47 @@ const failure = (error: unknown) => (error instanceof Error ? error.message : St
 const grip = svg`<svg class="grip" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true">${[2, 7, 12].flatMap((y) => [2, 6].map((x) => svg`<circle cx=${x} cy=${y} r="1.25"></circle>`))}</svg>`;
 
 const plainId = (id: string) => id.replace(/^cone:/, '');
+
+export const frameMissing = 'There is no page frame here.';
+export const frameGone = 'There is no such page frame.';
+export const frameUnknown = 'slicc.frame has no such call.';
+export const frameEarly = 'The page frame closed before it opened.';
+export const frameMany = `A sprinkle can open at most ${frameLimit} page frames.`;
+
+export function frameRefused(reason: unknown): string {
+  const known = typeof reason === 'string' && /^[a-z-]{1,64}$/.test(reason);
+  return `The page frame was refused${known ? `: ${reason}` : ''}.`;
+}
+
+export function requestKey(request: unknown): string {
+  const id = (request as { id?: unknown } | null)?.id;
+  return typeof id === 'string' ? id : '';
+}
+
+export function requestName(request: unknown): string {
+  const name = (request as { frameName?: unknown } | null)?.frameName;
+  return typeof name === 'string' ? name : '';
+}
+
+type FrameOpen = NonNullable<SprinklePort['frameOpen']>;
+
+interface PageFrame {
+  id: string;
+  sprinkle: string;
+  port: SprinklePort;
+  open: FrameOpen;
+  url: string;
+  label: string;
+  rect: FrameRect;
+  opened: boolean;
+  settle: { resolve: (id: string) => void; reject: (error: unknown) => void };
+  held: Set<string>;
+  pins: Annotation[];
+  pinned: boolean;
+  host: { allow(request: unknown): Promise<unknown>; release(request: unknown): void };
+  annotated: (event: Event) => void;
+  refused: (event: Event) => void;
+}
 
 export class SliccSprinkle extends ThemedElement {
   static properties = {
@@ -551,9 +610,22 @@ export class SliccSprinkle extends ThemedElement {
       flex-direction: column;
       height: 100%;
     }
-    .panel iframe {
+    .panel .stage {
       flex: 1;
       min-height: 0;
+    }
+    .stage {
+      position: relative;
+      height: 100%;
+      overflow: clip;
+    }
+    :host([inline]) .stage {
+      height: auto;
+    }
+    slicc-framebuster {
+      position: absolute;
+      display: block;
+      z-index: 1;
     }
     .bar {
       display: flex;
@@ -570,7 +642,7 @@ export class SliccSprinkle extends ThemedElement {
   `;
 
   #message = async (event: MessageEvent) => {
-    const frame = this.renderRoot.querySelector('iframe');
+    const frame = this.#sprinkleFrame();
     if (!frame || event.source !== frame.contentWindow) return;
     const source = event.source as Window;
     const data = (event.data ?? {}) as FrameMessage;
@@ -591,8 +663,143 @@ export class SliccSprinkle extends ThemedElement {
       this.#close(data.id);
     } else if (data.type === 'slicc-reload') {
       this.#reload();
-    } else await frameChrome(source, data, this.color);
+    } else if (data.type === 'slicc-frame') {
+      await this.#frameCall(source, data);
+    } else {
+      if (data.type === 'slicc-ready') this.#closeFrames(false);
+      await frameChrome(source, data, this.color);
+    }
   };
+
+  #sprinkleFrame(): HTMLIFrameElement | null {
+    return this.renderRoot.querySelector<HTMLIFrameElement>('.stage > iframe');
+  }
+
+  #frames = new Map<string, PageFrame>();
+  #frameTag = Math.random().toString(36).slice(2);
+  #frameCount = 0;
+
+  async #frameCall(source: Window, data: FrameMessage): Promise<void> {
+    const reply = (answer: { value?: unknown; error?: string }) =>
+      source.postMessage({ type: 'slicc-frame-result', id: data.id, ...answer }, '*');
+    try {
+      reply({ value: await this.#frameOp(data.op, Array.isArray(data.args) ? data.args : []) });
+    } catch (error) {
+      reply({ error: failure(error) });
+    }
+  }
+
+  async #frameOp(op: unknown, args: unknown[]): Promise<unknown> {
+    if (op === 'open') return this.#openFrame(args[0]);
+    if (op !== 'move' && op !== 'close' && op !== 'show') throw new Error(frameUnknown);
+    const entry = typeof args[0] === 'string' ? this.#frames.get(args[0]) : undefined;
+    if (!entry) throw new Error(frameGone);
+    if (op === 'close') this.#dropFrame(entry, false);
+    else if (op === 'move') entry.rect = frameRect(args[1]);
+    else {
+      entry.pins = annotationBatch(args[1]);
+      entry.pinned = false;
+    }
+    this.requestUpdate();
+    return null;
+  }
+
+  async #openFrame(options: unknown): Promise<string> {
+    const port = this.model?.sprinkles;
+    const open = port?.frameOpen;
+    if (!port || !open || !customElements.get(frameTag)) throw new Error(frameMissing);
+    if (this.#readOnly()) throw new Error('read-only');
+    const given = (options && typeof options === 'object' ? options : {}) as Record<
+      string,
+      unknown
+    >;
+    const url = frameUrl(given.url, location.origin);
+    const rect = frameRect(given.rect);
+    if (this.#frames.size >= frameLimit) throw new Error(frameMany);
+    const id = `frame-${this.#frameTag}-${++this.#frameCount}`;
+    return new Promise<string>((resolve, reject) => {
+      const entry: PageFrame = {
+        id,
+        sprinkle: this.sprinkle,
+        port,
+        open,
+        url,
+        label: `Page from ${new URL(url).host}`,
+        rect,
+        opened: false,
+        settle: { resolve, reject },
+        held: new Set(),
+        pins: [],
+        pinned: true,
+        host: {
+          allow: (request) => this.#allow(entry, request),
+          release: (request) => this.#release(entry, requestKey(request)),
+        },
+        annotated: (event) => this.#annotated(entry, event),
+        refused: (event) => this.#refused(entry, event),
+      };
+      this.#frames.set(id, entry);
+      this.requestUpdate();
+    });
+  }
+
+  async #allow(entry: PageFrame, request: unknown): Promise<unknown> {
+    if (this.#frames.get(entry.id) !== entry) throw new Error(frameEarly);
+    const frame = { frame: entry.id, url: entry.url, name: requestName(request) };
+    let value: unknown;
+    try {
+      value = await entry.open.call(entry.port, entry.sprinkle, frame);
+    } catch (error) {
+      if (!entry.opened) this.#dropFrame(entry, false, error);
+      throw error;
+    }
+    if (this.#frames.get(entry.id) !== entry) {
+      entry.port.frameClose?.(entry.sprinkle, entry.id);
+      throw new Error(frameEarly);
+    }
+    entry.held.add(requestKey(request));
+    if (!entry.opened) {
+      entry.opened = true;
+      entry.settle.resolve(entry.id);
+    }
+    return value;
+  }
+
+  #release(entry: PageFrame, key: string): void {
+    if (entry.held.delete(key)) entry.port.frameClose?.(entry.sprinkle, entry.id);
+  }
+
+  #refused(entry: PageFrame, event: Event): void {
+    if (this.#frames.get(entry.id) !== entry) return;
+    const reason = (event as CustomEvent).detail?.reason;
+    this.#dropFrame(entry, true, new Error(frameRefused(reason)));
+  }
+
+  #annotated(entry: PageFrame, event: Event): void {
+    if (this.#frames.get(entry.id) !== entry || this.#readOnly()) return;
+    const annotations = annotationBatch((event as CustomEvent).detail?.annotations);
+    if (!annotations.length) return;
+    this.#sprinkleFrame()?.contentWindow?.postMessage(
+      { type: 'slicc-frame-annotations', frame: entry.id, annotations },
+      '*'
+    );
+  }
+
+  #dropFrame(entry: PageFrame, tell: boolean, why: unknown = new Error(frameEarly)): void {
+    this.#frames.delete(entry.id);
+    for (const key of [...entry.held]) this.#release(entry, key);
+    this.requestUpdate();
+    if (!entry.opened) entry.settle.reject(why);
+    else if (tell)
+      this.#sprinkleFrame()?.contentWindow?.postMessage(
+        { type: 'slicc-frame-closed', frame: entry.id },
+        '*'
+      );
+  }
+
+  #closeFrames(tell: boolean): void {
+    for (const entry of [...this.#frames.values()]) this.#dropFrame(entry, tell);
+  }
 
   #runs = new Map<string, CgiRun>();
 
@@ -727,6 +934,10 @@ export class SliccSprinkle extends ThemedElement {
     const port = this.model?.sprinkles;
     if (port?.call && (this.#held.port !== port || this.#held.id !== this.sprinkle))
       this.#hold(port, port.call, this.sprinkle);
+    if (!this.#frames.size) return;
+    const gone = !this.#data || (this.inline && this.#dips.has(this.sprinkle)) || this.#readOnly();
+    for (const entry of [...this.#frames.values()])
+      if (gone || entry.sprinkle !== this.sprinkle) this.#dropFrame(entry, true);
   }
 
   #mounts = 0;
@@ -743,7 +954,7 @@ export class SliccSprinkle extends ThemedElement {
 
   focus(): void {
     if (this.model?.sprinkles.call && !this.#held.ready) this.#focusLater = true;
-    else this.focusOn('iframe');
+    else this.focusOn('.stage > iframe');
   }
 
   protected subscribe(model: SliccModel): Array<() => void> {
@@ -753,6 +964,7 @@ export class SliccSprinkle extends ThemedElement {
       ...super.subscribe(model),
       () => globalThis.removeEventListener('message', this.#message),
       () => this.#closeAll(),
+      () => this.#closeFrames(false),
       model.sprinkles.on('sprinkles', () => this.requestUpdate()),
       this.#dips.on('change', () => this.requestUpdate()),
       ...onWatch(model, () => this.requestUpdate()),
@@ -777,19 +989,33 @@ export class SliccSprinkle extends ThemedElement {
   #frame = { key: '', doc: '' };
 
   #document(data: Sprinkle, state?: { value: unknown }): string {
-    const key = `${!!state}\n${data.name}\n${data.html}`;
+    const framed = !!this.model?.sprinkles.frameOpen;
+    const key = `${!!state}\n${framed}\n${data.name}\n${data.html}`;
     if (this.#frame.key !== key)
-      this.#frame = { key, doc: frameDocument(data.html, this.color, data.name, state) };
+      this.#frame = {
+        key,
+        doc: frameDocument(data.html, this.color, data.name, state, '', framed),
+      };
     return this.#frame.doc;
   }
 
   protected updated(changed: PropertyValues): void {
     super.updated(changed);
-    const frame = this.renderRoot.querySelector('iframe');
+    const frame = this.#sprinkleFrame();
     frame?.contentWindow?.postMessage({ type: 'slicc-theme', color: this.color }, '*');
     if (frame && this.#focusLater) {
       this.#focusLater = false;
       frame.focus();
+    }
+    for (const entry of this.#frames.values()) {
+      const node = entry.pinned
+        ? null
+        : this.renderRoot.querySelector<HTMLElement & { show(list: Annotation[]): void }>(
+            `[data-frame="${entry.id}"]`
+          );
+      if (!node) continue;
+      entry.pinned = true;
+      node.show(entry.pins);
     }
   }
 
@@ -815,10 +1041,17 @@ export class SliccSprinkle extends ThemedElement {
       this.#mounts,
       html`<iframe title=${data.title} sandbox="allow-scripts allow-forms" ?inert=${watch} style=${style} .srcdoc=${this.#document(data, state)}></iframe>`
     )}`;
+    const pages = repeat(
+      [...this.#frames.values()],
+      (entry) => entry.id,
+      (entry) =>
+        html`<slicc-framebuster data-frame=${entry.id} label=${entry.label} style=${rectStyle(entry.rect)} .host=${entry.host} @slicc-framebuster-annotations=${entry.annotated} @slicc-framebuster-refused=${entry.refused} src=${entry.url}></slicc-framebuster>`
+    );
+    const stage = html`<div class="stage">${frame}${pages}</div>`;
     if (!this.inline)
       return watch
-        ? html`<div class="panel"><div class="bar">${caption}</div>${frame}</div>`
-        : frame;
+        ? html`<div class="panel"><div class="bar">${caption}</div>${stage}</div>`
+        : stage;
     return html`<div class="handle" draggable="true" title="Drag into the dock or a rail to open as a panel" @dragstart=${this.#drag}>
         ${grip}
         <span class="name">${data.title}</span>
@@ -827,6 +1060,6 @@ export class SliccSprinkle extends ThemedElement {
         </swc-action-button>
         ${caption}
       </div>
-      <div class="frame">${frame}</div>`;
+      <div class="frame">${stage}</div>`;
   }
 }
