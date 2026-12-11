@@ -208,6 +208,13 @@ const folders = [
     row: 'workspace/northern-harbor-archives/tidal-observations-collection/',
     label: 'northern-harbor-archives/tidal-observations-collection',
   },
+  {
+    name: 'a long folder name in a right-to-left script',
+    write: '/workspace/ארכיון-תצפיות-הגאות-בנמל-הצפוני/מדידות.md',
+    row: 'workspace/ארכיון-תצפיות-הגאות-בנמל-הצפוני/',
+    label: 'ארכיון-תצפיות-הגאות-בנמל-הצפוני',
+    script: 'rtl',
+  },
 ];
 
 for (const folder of folders) {
@@ -234,48 +241,58 @@ for (const folder of folders) {
         return true;
       });
       await page.until((path) => window.laidOut(window.treeRow(path)), folder.row);
-      const seen = await page.evaluate((path) => {
-        const row = window.treeRow(path);
-        const content = row.querySelector('[data-item-section=content]');
-        const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
-        const runs = [];
-        let first = null;
-        while (walker.nextNode()) {
-          const range = document.createRange();
-          range.selectNodeContents(walker.currentNode);
-          const run = range.getBoundingClientRect();
-          if (run.width === 0) continue;
-          first ??= walker.currentNode;
-          runs.push(run);
-        }
-        const clips = (node) => {
-          const style = getComputedStyle(node);
-          return style.overflowX !== 'visible' && !/^(inline|contents)$/.test(style.display);
-        };
-        let name = first.parentElement;
-        while (name !== content && !clips(name)) name = name.parentElement;
-        const style = getComputedStyle(name);
-        const box = name.getBoundingClientRect();
-        const parent = window.treeRow('workspace/');
-        const indent = (node) =>
-          node.querySelector('[data-item-section=icon]').getBoundingClientRect().left;
-        const side = (node) => (document.dir === 'rtl' ? -1 : 1) * indent(node);
-        return {
-          narrow: window.app.dock.content('files').getBoundingClientRect().width < 400,
-          overflows: name.scrollWidth > name.clientWidth,
-          ellipsis: style.textOverflow,
-          start: Math.abs(runs[0].left - box.left) < 0.5,
-          end: runs.at(-1).right > box.right,
-          ordered: runs.every((run, i) => i === 0 || runs[i - 1].right <= run.left + 0.5),
-          oneLine: runs.every((run) => Math.abs(run.top - runs[0].top) < 0.5),
-          text: content.innerText.replace(/\s+/g, ' ').trim(),
-          title: row.title,
-          chevron: !!row.querySelector(
-            '[data-item-section=icon] [data-icon-name=file-tree-icon-chevron]'
-          ),
-          indented: side(row) > side(parent),
-        };
-      }, folder.row);
+      const seen = await page.evaluate(
+        ([path, script]) => {
+          const row = window.treeRow(path);
+          const content = row.querySelector('[data-item-section=content]');
+          const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+          const runs = [];
+          let first = null;
+          while (walker.nextNode()) {
+            const range = document.createRange();
+            range.selectNodeContents(walker.currentNode);
+            const run = range.getBoundingClientRect();
+            if (run.width === 0) continue;
+            first ??= walker.currentNode;
+            runs.push(run);
+          }
+          const clips = (node) => {
+            const style = getComputedStyle(node);
+            return style.overflowX !== 'visible' && !/^(inline|contents)$/.test(style.display);
+          };
+          let name = first.parentElement;
+          while (name !== content && !clips(name)) name = name.parentElement;
+          const style = getComputedStyle(name);
+          const box = name.getBoundingClientRect();
+          const parent = window.treeRow('workspace/');
+          const indent = (node) =>
+            node.querySelector('[data-item-section=icon]').getBoundingClientRect().left;
+          const side = (node) => (document.dir === 'rtl' ? -1 : 1) * indent(node);
+          return {
+            narrow: window.app.dock.content('files').getBoundingClientRect().width < 400,
+            overflows: name.scrollWidth > name.clientWidth,
+            ellipsis: style.textOverflow,
+            start:
+              script === 'rtl'
+                ? Math.abs(runs[0].right - box.right) < 0.5
+                : Math.abs(runs[0].left - box.left) < 0.5,
+            end: script === 'rtl' ? runs.at(-1).left < box.left : runs.at(-1).right > box.right,
+            ordered: runs.every((run, i) =>
+              script === 'rtl'
+                ? i === 0 || runs[i - 1].left >= run.right - 0.5
+                : i === 0 || runs[i - 1].right <= run.left + 0.5
+            ),
+            oneLine: runs.every((run) => Math.abs(run.top - runs[0].top) < 0.5),
+            text: content.innerText.replace(/\s+/g, ' ').trim(),
+            title: row.title,
+            chevron: !!row.querySelector(
+              '[data-item-section=icon] [data-icon-name=file-tree-icon-chevron]'
+            ),
+            indented: side(row) > side(parent),
+          };
+        },
+        [folder.row, folder.script ?? 'ltr']
+      );
       assert.deepEqual(seen, {
         narrow: true,
         overflows: true,

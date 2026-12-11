@@ -62,10 +62,12 @@ const rows = `
   }
 }
 ${folderName} > [data-truncate-container] {
-  direction: ltr;
+  unicode-bidi: plaintext;
+  text-align: start;
 }
-${folderName} > [data-truncate-container] :is([data-truncate-priority], [data-truncate-container]) {
+${folderName} > [data-truncate-container] :is([data-truncate-priority], [data-truncate-container], [data-truncate-content]) {
   display: inline;
+  unicode-bidi: normal;
 }
 ${fileName} [data-truncate-priority] {
   display: flex;
