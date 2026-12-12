@@ -77,7 +77,7 @@
     "@happy-dom/global-registrator": "21.0.4",
     "@pierre/diffs": "1.7.2",
     "@pierre/highlights": "0.6.0",
-    "@pierre/trees": "1.1.0",
+    "@pierre/trees": "1.1.1",
     "@spectrum-web-components/action-menu": "1.12.6",
     "@spectrum-web-components/alert-dialog": "1.12.6",
     "@spectrum-web-components/field-label": "1.12.6",
