@@ -16,6 +16,8 @@ A host fills those ports, so the same UI runs wherever SLICC runs:
 npm install @ai-ecoverse/slicc-spectrum
 ```
 
+The terminal and kernel-model examples below also need slicc-kernel, which this package doesn't depend on: add it with `npm install @ai-ecoverse/slicc-kernel` if you use them.
+
 | Import | What it is |
 | :--- | :--- |
 | `@ai-ecoverse/slicc-spectrum` | `<slicc-terminal>` and `kernelBackend` (`dist/slicc-terminal.js`) |
