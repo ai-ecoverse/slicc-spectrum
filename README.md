@@ -30,7 +30,7 @@ Node 24 or later is needed to build.
 
 ## Use
 
-A terminal on slicc-kernel:
+A terminal on slicc-kernel, in a module that a bundler or an import map resolves:
 
 ```js
 import { createKernel } from '@ai-ecoverse/slicc-kernel';
@@ -43,13 +43,13 @@ await terminal.ready;
 terminal.focus();
 ```
 
-The app on the dummy model:
+The app on the dummy model, straight in a page, loading `dist/` by URL:
 
 ```html
 <slicc-app></slicc-app>
 <script type="module">
-  import { createDummyModel } from '@ai-ecoverse/slicc-spectrum/dummy';
-  import '@ai-ecoverse/slicc-spectrum/ui';
+  import { createDummyModel } from './node_modules/@ai-ecoverse/slicc-spectrum/dist/slicc-dummy.js';
+  import './node_modules/@ai-ecoverse/slicc-spectrum/dist/slicc-ui.js';
 
   document.querySelector('slicc-app').model = createDummyModel({ storage: localStorage });
 </script>
