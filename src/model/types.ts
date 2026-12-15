@@ -1035,7 +1035,7 @@ export interface UpdatesPort extends Subscribable<UpdatesEvents> {
   setDeveloper?(on: boolean): Promise<void>;
 }
 
-export type NetworkRoute = 'proxy' | 'extension' | 'tailnet' | 'page' | 'link';
+export type NetworkRoute = 'proxy' | 'extension' | 'crest' | 'tailnet' | 'page' | 'link';
 
 export interface NetworkFailure {
   url: string;

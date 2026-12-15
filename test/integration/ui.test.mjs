@@ -7792,6 +7792,73 @@ test('the network indicator shows the health and opens the Network panel', async
   assert.deepEqual(page.errors, []);
 });
 
+test('in Crest the Network panel says Crest reaches every site, with full access', async (t) => {
+  const page = await open(t, { network: 'crest', tailnet: 'running' });
+  const indicator = () => {
+    const button = window.$('slicc-app', 'header [data-network]');
+    return [
+      button.dataset.health,
+      button.getAttribute('accessible-label'),
+      button.querySelector('swc-status-light')?.getAttribute('variant') ?? null,
+      button.textContent.replace(/\s+/g, ' ').trim(),
+      window.$('slicc-app', 'header swc-tooltip[for=network]').textContent.trim(),
+    ];
+  };
+  await page.until(() => !!window.$('slicc-app', 'header swc-tooltip[for=network]'));
+  assert.deepEqual(await page.evaluate(indicator), [
+    'ok',
+    'Network: full access',
+    null,
+    'Network',
+    'Network: full access Tailscale is connected.',
+  ]);
+  await page.evaluate(() => window.$('slicc-app', 'header [data-network]').click());
+  await page.until(
+    () =>
+      !!window
+        .$('slicc-app', 'slicc-dock')
+        .content('network')
+        ?.shadowRoot?.querySelector('section[aria-labelledby=tailnet] [data-exit]')
+  );
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const root = window.$('slicc-app', 'slicc-dock').content('network').shadowRoot;
+      const state = root.querySelector('section[aria-labelledby=state]');
+      return {
+        route: state.querySelector('[data-route]').dataset.route,
+        line: state.querySelector('[data-route]').textContent.trim(),
+        health: state.querySelector('swc-status-light').getAttribute('variant'),
+        label: state.querySelector('swc-status-light').textContent.trim(),
+        tailnet: root
+          .querySelector('section[aria-labelledby=tailnet] [data-exit]')
+          .textContent.trim(),
+        reach: !!root.querySelector('section[aria-labelledby=whole]'),
+        other: [...root.querySelectorAll('details > summary')].some(
+          (summary) => summary.textContent.trim() === 'Other ways to reach every site'
+        ),
+      };
+    }),
+    {
+      route: 'crest',
+      line: 'Through Crest, which reaches every site.',
+      health: 'positive',
+      label: 'Full access',
+      tailnet: 'Tailnet hosts only. Everything else goes through Crest.',
+      reach: false,
+      other: true,
+    }
+  );
+  await page.evaluate(() => {
+    document.querySelector('slicc-app').style.width = '390px';
+    return true;
+  });
+  await page.until(() => document.querySelector('slicc-app').screen === 'phone');
+  await page.until(
+    () => !!window.$('slicc-app', 'header [data-network] swc-icon-cloud-state-online')
+  );
+  assert.deepEqual(page.errors, []);
+});
+
 test('Tailscale signs in with an auth key, picks an exit node and signs out', async (t) => {
   const page = await open(t, { network: 'ok', tailnet: 'needs-login' });
   await page.evaluate(() => window.app.show('network'));
