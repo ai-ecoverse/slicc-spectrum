@@ -131,6 +131,8 @@ export class SliccFreezer extends ModelElement {
       swc-dropzone {
         position: absolute;
         inset: var(--swc-spacing-100);
+        inline-size: auto;
+        block-size: auto;
         z-index: 3;
         display: grid;
         pointer-events: none;

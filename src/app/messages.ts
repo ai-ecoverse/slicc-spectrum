@@ -9,6 +9,7 @@ import '@adobe/spectrum-wc/patterns/ai-toolkit/response-status/swc-response-stat
 import '@adobe/spectrum-wc/patterns/ai-toolkit/suggestion/swc-suggestion-group.js';
 import '@adobe/spectrum-wc/patterns/ai-toolkit/suggestion-item/swc-suggestion-item.js';
 import '@adobe/spectrum-wc/patterns/ai-toolkit/system-message/swc-system-message.js';
+import '@adobe/spectrum-wc/patterns/ai-toolkit/upload-attachment/swc-upload-attachment.js';
 import '@adobe/spectrum-wc/patterns/ai-toolkit/user-message/swc-user-message.js';
 import '@adobe/spectrum-wc-icons/swc-icon-alert-diamond.js';
 import '@adobe/spectrum-wc-icons/swc-icon-alert-triangle.js';
@@ -713,20 +714,20 @@ export function toolOnly(message: Message, showThinking: boolean): ToolCall[] | 
 }
 
 const attachmentIcons = {
-  image: html`<swc-icon-file slot="thumbnail" aria-hidden="true"></swc-icon-file>`,
-  text: html`<swc-icon-file-text slot="thumbnail" aria-hidden="true"></swc-icon-file-text>`,
-  file: html`<swc-icon-file slot="thumbnail" aria-hidden="true"></swc-icon-file>`,
-  secret: html`<swc-icon-lock slot="thumbnail" aria-hidden="true"></swc-icon-lock>`,
+  image: html`<swc-icon-file></swc-icon-file>`,
+  text: html`<swc-icon-file-text></swc-icon-file-text>`,
+  file: html`<swc-icon-file></swc-icon-file>`,
+  secret: html`<swc-icon-lock></swc-icon-lock>`,
 };
 
 function attachment(item: Attachment): TemplateResult {
   const image = item.kind === 'image' && item.url && !item.error;
   const detail = item.error ? item.error : item.kind === 'secret' ? 'Secret' : size(item.size);
-  return html`<swc-user-message type="card" class=${image ? 'attachment image' : 'attachment chip'} data-kind=${item.kind} ?data-error=${!!item.error} title=${item.error ?? item.path ?? item.name}>
-    ${image ? html`<img slot="thumbnail" src=${item.url as string} alt="" />` : attachmentIcons[item.kind]}
+  return html`<swc-upload-attachment type="card" class=${image ? 'attachment image' : 'attachment chip'} data-kind=${item.kind} ?data-error=${!!item.error} title=${item.error ?? item.path ?? item.name}>
+    ${image ? html`<img slot="thumbnail" src=${item.url as string} alt="" />` : html`<span slot="thumbnail" class="thumb" aria-hidden="true">${attachmentIcons[item.kind]}</span>`}
     <span slot="title" class="name">${item.name}</span>
     <span slot="subtitle" class="size">${detail}</span>
-  </swc-user-message>`;
+  </swc-upload-attachment>`;
 }
 
 function when(at: number, title: string = ''): TemplateResult {
@@ -1279,18 +1280,33 @@ export const messageCss = css`
   }
   .attachments {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    flex-direction: column;
     gap: var(--swc-spacing-85);
+    max-inline-size: 100%;
   }
   .attachment {
-    font-size: var(--swc-font-size-75);
+    min-inline-size: min(100%, var(--swc-card-minimum-width-medium));
+    --swc-upload-attachment-card-min-block-size: var(--swc-spacing-800);
+    --swc-upload-attachment-card-thumbnail-size: var(--swc-thumbnail-size-300);
+  }
+  .attachment .thumb {
+    display: grid;
+    place-items: center;
+    color: var(--swc-neutral-subdued-content-color-default);
+  }
+  .attachment img[slot='thumbnail'] {
+    object-fit: cover;
   }
   .attachment[data-error] {
-    border-color: var(--swc-negative-visual-color);
+    border-radius: calc(
+      var(--swc-corner-radius-medium-default) + var(--swc-spacing-50) + var(--swc-border-width-100)
+    );
+    outline: var(--swc-border-width-100) solid var(--swc-negative-visual-color);
+    outline-offset: calc(-1 * (var(--swc-spacing-50) + var(--swc-border-width-100)));
   }
   .attachment[data-error] .size {
     color: var(--swc-negative-content-color-default);
+    white-space: normal;
   }
   .plan ol {
     padding-inline-start: var(--swc-spacing-400);

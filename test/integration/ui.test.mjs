@@ -5653,13 +5653,23 @@ test('the prompt field gets its registered properties, new lines, the add menu a
         'slicc-composer',
         'swc-prompt-field'
       );
+      const pixel = (color) => {
+        const context = document.createElement('canvas').getContext('2d');
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        return [...context.getImageData(0, 0, 1, 1).data];
+      };
+      const brand = getComputedStyle(field)
+        .getPropertyValue('--swc-prompt-field-brand-color')
+        .trim();
       return [
         document.head.querySelectorAll('style[data-slicc-properties]').length,
-        getComputedStyle(field).getPropertyValue('--swc-prompt-field-brand-color').trim(),
+        brand === '' ? null : pixel(brand),
+        pixel('rgb(236, 105, 255)'),
         getComputedStyle(field).getPropertyValue('--_swc-prompt-field-bg-stop-1').trim() !== '',
       ];
     }),
-    [1, 'rgb(236, 105, 255)', true]
+    [1, [236, 105, 255, 255], [236, 105, 255, 255], true]
   );
 
   await page.insert('first');

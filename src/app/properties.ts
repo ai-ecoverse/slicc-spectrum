@@ -3,7 +3,7 @@ import swc from '@adobe/spectrum-wc/swc.css';
 export function registrations(text: string): string {
   return (
     text.match(
-      /@media[^{]*\{\s*(?:@property\s+[\w-]+\s*\{[^}]*\}\s*)+\}|@property\s+[\w-]+\s*\{[^}]*\}/g
+      /@(?:media|supports)[^{]*\{\s*(?:@property\s+[\w-]+\s*\{[^}]*\}\s*)+\}|@property\s+[\w-]+\s*\{[^}]*\}/g
     ) ?? []
   ).join('\n');
 }
