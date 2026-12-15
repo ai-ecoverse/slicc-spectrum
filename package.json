@@ -75,7 +75,7 @@
     "@biomejs/biome": "2.6.10",
     "@fontsource/source-code-pro": "5.3.2",
     "@happy-dom/global-registrator": "21.0.4",
-    "@pierre/diffs": "1.7.2",
+    "@pierre/diffs": "1.7.3",
     "@pierre/highlights": "0.7.0",
     "@pierre/trees": "1.1.1",
     "@spectrum-web-components/action-menu": "1.12.6",
