@@ -69,6 +69,7 @@ const routes: Record<NetworkRoute | 'none', string> = {
   proxy: 'Through slicc on this computer, which reaches every site.',
   link: 'Through a linked device.',
   extension: 'Through the SLICC Chrome extension, which reaches every site.',
+  crest: 'Through Crest, which reaches every site.',
   tailnet: 'Through a Tailscale exit node, which reaches every site.',
   page: 'Straight from this page, which many sites refuse.',
   none: 'No route to the network.',
@@ -130,6 +131,7 @@ const tailnetOnly: Record<NetworkRoute | 'none', string> = {
   proxy: 'Tailnet hosts only. Everything else goes through slicc on this computer.',
   link: 'Tailnet hosts only. Everything else goes through a linked device.',
   extension: 'Tailnet hosts only. Everything else goes through the SLICC extension.',
+  crest: 'Tailnet hosts only. Everything else goes through Crest.',
   tailnet: 'Everything goes through your tailnet.',
   page: 'Tailnet hosts only. Everything else goes straight from this page.',
   none: 'Tailnet hosts only. Nothing else is reachable.',
@@ -401,6 +403,7 @@ export function unlinkBody(device: LinkedDevice, isExit: boolean): string {
 export const wholeWeb: ReadonlySet<NetworkRoute | null> = new Set([
   'proxy',
   'extension',
+  'crest',
   'tailnet',
   'link',
 ]);

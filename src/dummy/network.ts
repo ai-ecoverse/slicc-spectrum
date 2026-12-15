@@ -14,7 +14,7 @@ import type {
 import type { Clock } from './clock.ts';
 import type { DummyFiles } from './files.ts';
 
-export type NetworkScenario = 'ok' | 'limited' | 'failing';
+export type NetworkScenario = 'ok' | 'crest' | 'limited' | 'failing';
 export type TailnetScenario = 'off' | 'needs-login' | 'running' | 'failed';
 export type LinksScenario =
   | 'none'
@@ -71,6 +71,9 @@ export function networkFixtures(scenario: NetworkScenario, now = Date.now()): Ne
       links: { ...linksFixtures('none').links, devices: [linkedDevices[0]] },
       exit: { kind: 'link', id: 'link-quay' },
     };
+  }
+  if (scenario === 'crest') {
+    return { route: 'crest', health: 'ok', detail: null, failures: [], extensionUrl };
   }
   if (scenario === 'limited') {
     return {
