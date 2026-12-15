@@ -1285,7 +1285,7 @@ export const messageCss = css`
     max-inline-size: 100%;
   }
   .attachment {
-    min-inline-size: min(100%, 220px);
+    min-inline-size: min(100%, var(--swc-card-minimum-width-medium));
     --swc-upload-attachment-card-min-block-size: var(--swc-spacing-800);
     --swc-upload-attachment-card-thumbnail-size: var(--swc-thumbnail-size-300);
   }
