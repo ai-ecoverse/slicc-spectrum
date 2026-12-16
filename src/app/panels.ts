@@ -222,12 +222,11 @@ function place(
   return {};
 }
 
+const column: Sider = (panel) => (home(panel) === 'center' ? 'center' : 'left');
+
 export function placement(dock: SliccDock, side: Side, screen: ScreenClass): Placement {
-  if (screen !== 'tablet' || side === 'center') return place(dock, side, screen, home);
-  const column = first(dock, 'left', home) ?? first(dock, 'right', home);
-  return column
-    ? { position: { referencePanel: column, direction: 'within' } }
-    : place(dock, 'left', screen, home);
+  if (screen !== 'tablet') return place(dock, side, screen, home);
+  return place(dock, side === 'center' ? 'center' : 'left', screen, column);
 }
 
 type GridNode = { type: 'leaf'; data: { views: string[] } } | { type: 'branch'; data: GridNode[] };

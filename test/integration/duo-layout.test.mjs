@@ -223,3 +223,185 @@ test('a keyboard that leaves room keeps the header, and a blurred field brings t
   const back = await page.evaluate(fit);
   assert.ok(back.header > 0 && back.tabs > 0 && back.thread > 0, JSON.stringify(back));
 });
+
+test('on a tablet a reopened chat goes right of the side column, even when only a right-home panel is left', async (t) => {
+  const page = await open(t, { width: 860, height: 640 });
+  await page.until(() => window.app.screen === 'tablet');
+  await page.evaluate(() => {
+    window.app.dock.close('agents');
+    window.app.show('browser');
+    return true;
+  });
+  await page.until(() => window.app.dock.has('browser') && !window.app.dock.has('agents'));
+  await page.evaluate(() => {
+    window.app.dock.close('chat:cone-sliccy');
+    return true;
+  });
+  await page.until(() => !window.app.dock.has('chat:cone-sliccy'));
+  await page.evaluate(() => {
+    window.app.show('chat');
+    window.app.show('settings');
+    window.app.open('file', '/workspace/harbor/src/lib/units.ts');
+    return true;
+  });
+  await page.until(
+    () =>
+      window.app.dock.has('chat:cone-sliccy') &&
+      window.app.dock.has('settings') &&
+      window.app.dock.has('file:/workspace/harbor/src/lib/units.ts')
+  );
+  const placed = await page.evaluate(() => {
+    const dock = window.app.dock;
+    const left = (id) => dock.api.getPanel(id).group.element.getBoundingClientRect().left;
+    const chat = dock.api.getPanel('chat:cone-sliccy').group;
+    return {
+      columns: new Set(
+        dock.api.groups.map((group) => Math.round(group.element.getBoundingClientRect().left))
+      ).size,
+      browserFirst: left('browser') < left('chat:cone-sliccy'),
+      settings: dock.api.getPanel('settings').group === chat,
+      file: dock.api.getPanel('file:/workspace/harbor/src/lib/units.ts').group === chat,
+    };
+  });
+  assert.deepEqual(placed, { columns: 2, browserFirst: true, settings: true, file: true });
+  assert.deepEqual(page.errors, []);
+});
+
+test('in an embedder’s shadow root, composing in a short viewport still drops the chrome', async (t) => {
+  const page = await open(t, { width: 390, height: 844, touch: true });
+  await page.evaluate(() => {
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;inset:0';
+    document.body.append(host);
+    host.attachShadow({ mode: 'open' }).append(window.app);
+    window.chatPart = (...path) => {
+      let node = window.app.dock;
+      for (const selector of ['slicc-chat', ...path]) {
+        node = (node.shadowRoot ?? node).querySelector(selector);
+        if (!node) return null;
+      }
+      return node;
+    };
+    return true;
+  });
+  await page.until(() => !!window.chatPart('slicc-composer'));
+  await settle(page);
+  await page.evaluate(focusComposer);
+  await page.evaluate(() => window.keyboard(300));
+  await page.until(() => window.app.shadowRoot.querySelector('.shell[data-cramped]') !== null);
+  const typing = await page.evaluate(fit);
+  assert.equal(typing.header, 0);
+  assert.equal(typing.thread, 0);
+  assert.deepEqual(page.errors, []);
+});
+
+test('on a short tablet the rail shows what fits and puts the rest in More panels', async (t) => {
+  const page = await open(t, { width: 860, height: 500 });
+  await page.until(() => window.app.screen === 'tablet');
+  await page.until(() => !!window.app.shadowRoot.querySelector('.rail.left sp-action-menu'));
+  const rail = await page.evaluate(() => {
+    const nav = window.app.shadowRoot.querySelector('.rail.left');
+    const box = nav.getBoundingClientRect();
+    const menu = nav.querySelector('sp-action-menu');
+    const buttons = [
+      ...nav.querySelectorAll(
+        ':scope > swc-action-button, :scope > .badged, :scope > sp-action-menu'
+      ),
+    ];
+    return {
+      inside: buttons.every((node) => node.getBoundingClientRect().bottom <= box.bottom + 0.5),
+      scrolls: nav.scrollHeight > nav.clientHeight + 1,
+      more: [...menu.querySelectorAll('sp-menu-item')].map((item) => item.value),
+      label: menu.getAttribute('label'),
+      placement: menu.getAttribute('placement'),
+    };
+  });
+  assert.equal(rail.inside, true, JSON.stringify(rail));
+  assert.equal(rail.scrolls, false, JSON.stringify(rail));
+  assert.ok(rail.more.length > 0 && rail.more.includes('network'), JSON.stringify(rail));
+  assert.equal(rail.label, 'More panels');
+  assert.equal(rail.placement, 'right-end');
+  await page.send('Emulation.setDeviceMetricsOverride', {
+    width: 860,
+    height: 640,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await page.until(() => !window.app.shadowRoot.querySelector('.rail.left sp-action-menu'));
+  assert.deepEqual(page.errors, []);
+});
+
+test('on a short tablet with sprinkles from several cones the rail and its More menu still fit', async (t) => {
+  const page = await chrome.page(t);
+  t.after(() => page.send('Emulation.clearDeviceMetricsOverride').catch(() => {}));
+  await page.goto(`/ui/?${new URLSearchParams({ delay: '5', color: 'dark', sprinkles: 'cones' })}`);
+  await page.until(() => window.ready === true && window.app.dock.api.panels.length > 0);
+  const check = async (height) => {
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 860,
+      height,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await page.until(
+      (height) =>
+        window.app.screen === 'tablet' &&
+        innerHeight === height &&
+        !!window.app.shadowRoot.querySelector('.rail.left sp-action-menu'),
+      height
+    );
+    await settle(page);
+    return page.evaluate(() => {
+      const nav = window.app.shadowRoot.querySelector('.rail.left');
+      const box = window.app.shadowRoot.querySelector('main').getBoundingClientRect();
+      const last = [...nav.children].filter((node) => node.localName !== 'swc-tooltip').at(-1);
+      return {
+        separators: nav.querySelectorAll('.cones').length,
+        fits:
+          last.getBoundingClientRect().bottom <=
+          box.bottom - parseFloat(getComputedStyle(nav).paddingBottom) + 0.5,
+      };
+    });
+  };
+  const seen = [];
+  for (let height = 440; height <= 620; height += 3) seen.push([height, await check(height)]);
+  assert.ok(
+    seen.some(([, rail]) => rail.separators >= 2),
+    JSON.stringify(seen)
+  );
+  assert.deepEqual(
+    seen.filter(([, rail]) => !rail.fits),
+    []
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('after the app is moved, the tablet rail still follows the height of its main area', async (t) => {
+  const page = await open(t, { width: 860, height: 640 });
+  await page.until(() => window.app.screen === 'tablet');
+  await page.until(() => !window.app.shadowRoot.querySelector('.rail.left sp-action-menu'));
+  await page.evaluate(() => {
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column';
+    const slot = document.createElement('div');
+    slot.style.cssText = 'flex:1;min-height:0';
+    host.append(slot);
+    document.body.append(host);
+    slot.append(window.app);
+    return true;
+  });
+  await settle(page);
+  await page.evaluate(() => {
+    window.app.shadowRoot.querySelector('.shell > header').style.height = '260px';
+    return true;
+  });
+  await page.until(() => !!window.app.shadowRoot.querySelector('.rail.left sp-action-menu'));
+  const fits = await page.evaluate(() => {
+    const nav = window.app.shadowRoot.querySelector('.rail.left');
+    const last = [...nav.children].filter((node) => node.localName !== 'swc-tooltip').at(-1);
+    const main = window.app.shadowRoot.querySelector('main').getBoundingClientRect();
+    return last.getBoundingClientRect().bottom <= main.bottom;
+  });
+  assert.equal(fits, true);
+  assert.deepEqual(page.errors, []);
+});
