@@ -79,6 +79,7 @@ export const automation: Record<NonNullable<BrowserAutomation['via']> | 'none', 
   extension: 'Browser automation: through the SLICC extension.',
   proxy: 'Browser automation: through slicc on this computer.',
   link: 'Browser automation: through a linked device.',
+  devtools: 'Browser automation: through this browser’s DevTools port.',
   none: 'Browser automation: not available. Install the extension, or run slicc on this computer.',
 };
 

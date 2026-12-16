@@ -1044,7 +1044,7 @@ export interface NetworkFailure {
 }
 
 export interface BrowserAutomation {
-  via: 'extension' | 'proxy' | 'link' | null;
+  via: 'extension' | 'proxy' | 'link' | 'devtools' | null;
   detail?: string;
   declined?: boolean;
 }
