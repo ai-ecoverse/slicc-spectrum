@@ -74,10 +74,31 @@ export const sideRailPitch = 36;
 
 export const coneGap = 5;
 
-export function railCapacity(size: number, count: number, pitch = railPitch): number {
-  if (!size) return count;
-  const slots = Math.max(1, Math.floor((size - 16 + 4) / pitch));
+export function railCapacity(width: number, count: number): number {
+  if (!width) return count;
+  const slots = Math.max(1, Math.floor((width - 16 + 4) / railPitch));
   return count <= slots ? count : Math.max(0, slots - 1);
+}
+
+export function railSeparators(cones: readonly (string | undefined)[]): number {
+  if (new Set(cones.filter(Boolean)).size < 2) return 0;
+  return cones.filter((cone, index) => index > 0 && cones[index - 1] !== cone).length;
+}
+
+export function railFit(
+  cones: readonly (string | undefined)[],
+  size: number,
+  pitch: number
+): number {
+  if (!size) return cones.length;
+  const room = size - 16 + 4;
+  const fits = (count: number): boolean =>
+    (count + (count < cones.length ? 1 : 0)) * pitch +
+      railSeparators(cones.slice(0, count)) * coneGap <=
+    room;
+  let count = cones.length;
+  while (count > 0 && !fits(count)) count -= 1;
+  return count;
 }
 
 export function updatesVariant(status: string): 'negative' | 'info' | 'notice' | 'neutral' {
@@ -538,6 +559,7 @@ export class SliccApp extends ThemedElement {
     this.#unlock();
     this.#hold.release();
     this.#resize?.disconnect();
+    this.#main = null;
     this.#watchViewport(false);
   }
 
@@ -1045,17 +1067,15 @@ export class SliccApp extends ThemedElement {
   #rail(items: readonly Surface[], side: string): TemplateResult {
     const bottom = side === 'bottom';
     const primary = bottom ? items.filter((item) => phoneRail.includes(item.id)) : items;
-    const cones = new Set(items.map((item) => item.cone).filter(Boolean)).size;
-    const room = bottom
-      ? this.#width
-      : this.screen === 'tablet' && this.#height
-        ? this.#height - coneGap * Math.max(0, cones - 1)
-        : 0;
-    const pitch = bottom ? railPitch : sideRailPitch;
-    const fit =
-      primary.length < items.length
-        ? Math.min(primary.length, railCapacity(room, Infinity, pitch))
-        : railCapacity(room, items.length, pitch);
+    const fit = !bottom
+      ? railFit(
+          items.map((item) => item.cone),
+          this.screen === 'tablet' ? this.#height : 0,
+          sideRailPitch
+        )
+      : primary.length < items.length
+        ? Math.min(primary.length, railCapacity(this.#width, Infinity))
+        : railCapacity(this.#width, items.length);
     const shown = primary.slice(0, fit);
     const grouped = new Set(shown.map((item) => item.cone).filter(Boolean)).size > 1;
     return html`<nav class=${`rail ${side}`} aria-label=${`Panels, ${side}`} @dragover=${this.#railOver} @dragleave=${this.#railLeave} @drop=${this.#railDrop}>${shown.map(

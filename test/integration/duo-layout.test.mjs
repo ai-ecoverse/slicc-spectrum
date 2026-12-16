@@ -330,3 +330,78 @@ test('on a short tablet the rail shows what fits and puts the rest in More panel
   await page.until(() => !window.app.shadowRoot.querySelector('.rail.left sp-action-menu'));
   assert.deepEqual(page.errors, []);
 });
+
+test('on a short tablet with sprinkles from several cones the rail and its More menu still fit', async (t) => {
+  const page = await chrome.page(t);
+  t.after(() => page.send('Emulation.clearDeviceMetricsOverride').catch(() => {}));
+  await page.goto(`/ui/?${new URLSearchParams({ delay: '5', color: 'dark', sprinkles: 'cones' })}`);
+  await page.until(() => window.ready === true && window.app.dock.api.panels.length > 0);
+  const check = async (height) => {
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 860,
+      height,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await page.until(
+      (height) =>
+        window.app.screen === 'tablet' &&
+        innerHeight === height &&
+        !!window.app.shadowRoot.querySelector('.rail.left sp-action-menu'),
+      height
+    );
+    await settle(page);
+    return page.evaluate(() => {
+      const nav = window.app.shadowRoot.querySelector('.rail.left');
+      const box = window.app.shadowRoot.querySelector('main').getBoundingClientRect();
+      const last = [...nav.children].filter((node) => node.localName !== 'swc-tooltip').at(-1);
+      return {
+        separators: nav.querySelectorAll('.cones').length,
+        fits:
+          last.getBoundingClientRect().bottom <=
+          box.bottom - parseFloat(getComputedStyle(nav).paddingBottom) + 0.5,
+      };
+    });
+  };
+  const seen = [];
+  for (let height = 440; height <= 620; height += 3) seen.push([height, await check(height)]);
+  assert.ok(
+    seen.some(([, rail]) => rail.separators >= 2),
+    JSON.stringify(seen)
+  );
+  assert.deepEqual(
+    seen.filter(([, rail]) => !rail.fits),
+    []
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('after the app is moved, the tablet rail still follows the height of its main area', async (t) => {
+  const page = await open(t, { width: 860, height: 640 });
+  await page.until(() => window.app.screen === 'tablet');
+  await page.until(() => !window.app.shadowRoot.querySelector('.rail.left sp-action-menu'));
+  await page.evaluate(() => {
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column';
+    const slot = document.createElement('div');
+    slot.style.cssText = 'flex:1;min-height:0';
+    host.append(slot);
+    document.body.append(host);
+    slot.append(window.app);
+    return true;
+  });
+  await settle(page);
+  await page.evaluate(() => {
+    window.app.shadowRoot.querySelector('.shell > header').style.height = '260px';
+    return true;
+  });
+  await page.until(() => !!window.app.shadowRoot.querySelector('.rail.left sp-action-menu'));
+  const fits = await page.evaluate(() => {
+    const nav = window.app.shadowRoot.querySelector('.rail.left');
+    const last = [...nav.children].filter((node) => node.localName !== 'swc-tooltip').at(-1);
+    const main = window.app.shadowRoot.querySelector('main').getBoundingClientRect();
+    return last.getBoundingClientRect().bottom <= main.bottom;
+  });
+  assert.equal(fits, true);
+  assert.deepEqual(page.errors, []);
+});
