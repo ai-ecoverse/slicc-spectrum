@@ -223,7 +223,11 @@ function place(
 }
 
 export function placement(dock: SliccDock, side: Side, screen: ScreenClass): Placement {
-  return place(dock, side, screen, home);
+  if (screen !== 'tablet' || side === 'center') return place(dock, side, screen, home);
+  const column = first(dock, 'left', home) ?? first(dock, 'right', home);
+  return column
+    ? { position: { referencePanel: column, direction: 'within' } }
+    : place(dock, 'left', screen, home);
 }
 
 type GridNode = { type: 'leaf'; data: { views: string[] } } | { type: 'branch'; data: GridNode[] };
@@ -327,7 +331,7 @@ export function openDocument(
     const chat = chats(dock)[0];
     const place: Placement = sibling
       ? { position: { referencePanel: sibling.id, direction: 'within' } }
-      : chat && screen !== 'phone'
+      : chat && screen === 'desktop'
         ? { position: { referencePanel: chat, direction: 'right' } }
         : placement(dock, 'center', screen);
     dock.open({

@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { launch } from './chrome.mjs';
+
+const chrome = await launch();
+after(() => chrome.close());
+
+const keyboard = `(() => {
+  const real = window.visualViewport;
+  const fake = new EventTarget();
+  let height = null;
+  Object.defineProperties(fake, {
+    height: { get: () => height ?? real.height },
+    width: { get: () => real.width },
+    offsetTop: { get: () => 0 },
+    offsetLeft: { get: () => 0 },
+    scale: { get: () => 1 },
+  });
+  Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => fake });
+  window.keyboard = (visible) => {
+    height = visible;
+    fake.dispatchEvent(new Event('resize'));
+    return true;
+  };
+})();`;
+
+async function open(t, { width, height, touch = false }) {
+  const page = await chrome.page(t);
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: keyboard });
+  await page.send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height,
+    deviceScaleFactor: 1,
+    mobile: touch,
+  });
+  if (touch)
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  t.after(async () => {
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: false }).catch(() => {});
+    await page.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
+  });
+  const pointer = touch ? 'coarse' : 'fine';
+  await page.goto(`/ui/?${new URLSearchParams({ delay: '5', color: 'dark', pointer })}`);
+  await page.until(() => window.ready === true && window.app.dock.api.panels.length > 0);
+  await page.until(() => !!window.chatPart('slicc-composer'));
+  return page;
+}
+
+async function settle(page) {
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => setTimeout(() => resolve(true), 100))
+        )
+      )
+  );
+}
+
+const columns = () => {
+  const dock = window.app.dock;
+  const lefts = new Set(
+    dock.api.groups.map((group) => Math.round(group.element.getBoundingClientRect().left))
+  );
+  return lefts.size;
+};
+
+const focusComposer = () => {
+  const area = window
+    .chatPart('slicc-composer')
+    .shadowRoot.querySelector('swc-prompt-field')
+    .shadowRoot.querySelector('textarea');
+  area.focus();
+  return window.app.shadowRoot.activeElement !== null;
+};
+
+const fit = () => {
+  const app = window.app;
+  const shell = app.shadowRoot.querySelector('.shell');
+  const header = app.shadowRoot.querySelector('.shell > header');
+  const rail = app.shadowRoot.querySelector('.rail.bottom');
+  const composer = window.chatPart('slicc-composer').getBoundingClientRect();
+  const log = window.chatPart('.log').getBoundingClientRect();
+  return {
+    keyboard: app.hasAttribute('keyboard'),
+    shell: Math.round(shell.getBoundingClientRect().height),
+    header: header.getBoundingClientRect().height,
+    rail: rail ? rail.getBoundingClientRect().height : null,
+    composerBottom: Math.round(composer.bottom),
+    log: Math.round(log.height),
+  };
+};
+
+test('on an unfolded 860 wide phone the side panels share one column beside the chat, files open beside the list, and one rail', async (t) => {
+  const page = await open(t, { width: 860, height: 640 });
+  await page.until(() => window.app.screen === 'tablet');
+  await page.evaluate(() => {
+    for (const id of ['terminal', 'browser', 'monitor', 'files']) window.app.show(id);
+    window.app.open('file', '/workspace/harbor/src/lib/units.ts');
+    return true;
+  });
+  await page.until(
+    () =>
+      window.app.dock.has('browser') &&
+      window.app.dock.has('file:/workspace/harbor/src/lib/units.ts')
+  );
+  assert.equal(await page.evaluate(columns), 2);
+  const placed = await page.evaluate(() => {
+    const dock = window.app.dock;
+    const chat = dock.api.getPanel('chat:cone-sliccy').group;
+    const side = dock.api.getPanel('agents').group;
+    return {
+      together: ['files', 'browser', 'monitor'].every((id) => dock.api.getPanel(id).group === side),
+      beside:
+        dock.api.getPanel('file:/workspace/harbor/src/lib/units.ts').group === chat &&
+        dock.api.getPanel('files').api.isVisible,
+      sideLeft:
+        side.element.getBoundingClientRect().right <= chat.element.getBoundingClientRect().left + 1,
+      chatWidth: Math.round(chat.element.getBoundingClientRect().width),
+      right: window.app.shadowRoot.querySelector('.rail.right [data-surface]') === null,
+      terminal: !!window.app.shadowRoot.querySelector('.rail.left [data-surface=terminal]'),
+    };
+  });
+  assert.deepEqual(
+    { ...placed, chatWidth: placed.chatWidth > 480 },
+    {
+      together: true,
+      beside: true,
+      sideLeft: true,
+      chatWidth: true,
+      right: true,
+      terminal: true,
+    }
+  );
+  await page.screenshot(new URL('unfolded.png', page.dir));
+  assert.deepEqual(page.errors, []);
+});
+
+test('on a desktop the side panels still open on their own sides', async (t) => {
+  const page = await open(t, { width: 1400, height: 860 });
+  await page.until(() => window.app.screen === 'desktop');
+  await page.evaluate(() => {
+    window.app.show('browser');
+    return true;
+  });
+  await page.until(() => window.app.dock.has('browser'));
+  assert.equal(await page.evaluate(columns), 3);
+  assert.ok(
+    await page.evaluate(
+      () => !!window.app.shadowRoot.querySelector('.rail.right [data-surface=browser]')
+    )
+  );
+});
+
+test('composing on a folded phone with the keyboard up keeps the chat in view and drops the chrome', async (t) => {
+  const page = await open(t, { width: 390, height: 844, touch: true });
+  await page.until(() => window.app.screen === 'phone');
+  const before = await page.evaluate(fit);
+  assert.ok(before.header > 0 && before.rail > 0 && !before.keyboard, JSON.stringify(before));
+  await page.evaluate(focusComposer);
+  await page.evaluate(() => window.keyboard(300));
+  await page.until(() => window.app.hasAttribute('keyboard'));
+  await settle(page);
+  const typing = await page.evaluate(fit);
+  assert.equal(typing.shell, 300, JSON.stringify(typing));
+  assert.equal(typing.header, 0);
+  assert.equal(typing.rail, 0);
+  assert.ok(typing.composerBottom <= 300, JSON.stringify(typing));
+  assert.ok(typing.log >= 120, JSON.stringify(typing));
+  await page.screenshot(new URL('folded-typing.png', page.dir));
+  await page.evaluate(() => window.keyboard(null));
+  await page.until(() => !window.app.hasAttribute('keyboard'));
+  const after = await page.evaluate(fit);
+  assert.equal(after.shell, 844);
+  assert.ok(after.header > 0 && after.rail > 0);
+  assert.deepEqual(page.errors, []);
+});
+
+test('composing on an unfolded phone with the keyboard up fits the composer above the keyboard', async (t) => {
+  const page = await open(t, { width: 860, height: 640, touch: true });
+  await page.until(() => window.app.screen === 'tablet');
+  await page.evaluate(focusComposer);
+  await page.evaluate(() => window.keyboard(300));
+  await page.until(() => window.app.hasAttribute('keyboard'));
+  await settle(page);
+  const typing = await page.evaluate(fit);
+  assert.equal(typing.shell, 300, JSON.stringify(typing));
+  assert.equal(typing.header, 0);
+  assert.equal(typing.rail, null);
+  assert.ok(typing.composerBottom <= 300, JSON.stringify(typing));
+  assert.ok(typing.log >= 150, JSON.stringify(typing));
+  await page.screenshot(new URL('unfolded-typing.png', page.dir));
+  assert.deepEqual(page.errors, []);
+});
+
+test('a keyboard that leaves room keeps the header, and a blurred field brings the chrome back', async (t) => {
+  const page = await open(t, { width: 860, height: 1180, touch: true });
+  await page.evaluate(focusComposer);
+  await page.evaluate(() => window.keyboard(700));
+  await page.until(() => window.app.hasAttribute('keyboard'));
+  const roomy = await page.evaluate(fit);
+  assert.equal(roomy.shell, 700);
+  assert.ok(roomy.header > 0);
+  await page.evaluate(() => window.keyboard(400));
+  await page.until(() => window.app.shadowRoot.querySelector('.shell[data-cramped]') !== null);
+  await page.evaluate(() => {
+    window.app.shadowRoot.activeElement.blur();
+    let active = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    active?.blur();
+    return true;
+  });
+  await page.until(() => window.app.shadowRoot.querySelector('.shell[data-cramped]') === null);
+  assert.ok((await page.evaluate(fit)).header > 0);
+});
