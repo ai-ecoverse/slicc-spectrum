@@ -81,7 +81,12 @@ const fit = () => {
   const rail = app.shadowRoot.querySelector('.rail.bottom');
   const composer = window.chatPart('slicc-composer').getBoundingClientRect();
   const log = window.chatPart('.log').getBoundingClientRect();
+  const tabs = [...app.dock.shadowRoot.querySelectorAll('.dv-tabs-and-actions-container')].map(
+    (bar) => bar.getBoundingClientRect().height
+  );
   return {
+    tabs: Math.max(...tabs),
+    thread: window.chatPart('header').getBoundingClientRect().height,
     keyboard: app.hasAttribute('keyboard'),
     shell: Math.round(shell.getBoundingClientRect().height),
     header: header.getBoundingClientRect().height,
@@ -152,7 +157,7 @@ test('on a desktop the side panels still open on their own sides', async (t) => 
   );
 });
 
-test('composing on a folded phone with the keyboard up keeps the chat in view and drops the chrome', async (t) => {
+test('composing on a folded phone with the keyboard up keeps the chat in view and drops the chrome, the tabs and the thread header', async (t) => {
   const page = await open(t, { width: 390, height: 844, touch: true });
   await page.until(() => window.app.screen === 'phone');
   const before = await page.evaluate(fit);
@@ -164,19 +169,21 @@ test('composing on a folded phone with the keyboard up keeps the chat in view an
   const typing = await page.evaluate(fit);
   assert.equal(typing.shell, 300, JSON.stringify(typing));
   assert.equal(typing.header, 0);
+  assert.equal(typing.tabs, 0);
+  assert.equal(typing.thread, 0);
   assert.equal(typing.rail, 0);
   assert.ok(typing.composerBottom <= 300, JSON.stringify(typing));
-  assert.ok(typing.log >= 120, JSON.stringify(typing));
+  assert.equal(typing.log, 300, JSON.stringify(typing));
   await page.screenshot(new URL('folded-typing.png', page.dir));
   await page.evaluate(() => window.keyboard(null));
   await page.until(() => !window.app.hasAttribute('keyboard'));
   const after = await page.evaluate(fit);
   assert.equal(after.shell, 844);
-  assert.ok(after.header > 0 && after.rail > 0);
+  assert.ok(after.header > 0 && after.rail > 0 && after.tabs > 0 && after.thread > 0);
   assert.deepEqual(page.errors, []);
 });
 
-test('composing on an unfolded phone with the keyboard up fits the composer above the keyboard', async (t) => {
+test('composing on an unfolded phone with the keyboard up fits the composer above the keyboard and drops the tabs and the thread header', async (t) => {
   const page = await open(t, { width: 860, height: 640, touch: true });
   await page.until(() => window.app.screen === 'tablet');
   await page.evaluate(focusComposer);
@@ -186,9 +193,11 @@ test('composing on an unfolded phone with the keyboard up fits the composer abov
   const typing = await page.evaluate(fit);
   assert.equal(typing.shell, 300, JSON.stringify(typing));
   assert.equal(typing.header, 0);
+  assert.equal(typing.tabs, 0);
+  assert.equal(typing.thread, 0);
   assert.equal(typing.rail, null);
   assert.ok(typing.composerBottom <= 300, JSON.stringify(typing));
-  assert.ok(typing.log >= 150, JSON.stringify(typing));
+  assert.equal(typing.log, 300, JSON.stringify(typing));
   await page.screenshot(new URL('unfolded-typing.png', page.dir));
   assert.deepEqual(page.errors, []);
 });
@@ -200,7 +209,7 @@ test('a keyboard that leaves room keeps the header, and a blurred field brings t
   await page.until(() => window.app.hasAttribute('keyboard'));
   const roomy = await page.evaluate(fit);
   assert.equal(roomy.shell, 700);
-  assert.ok(roomy.header > 0);
+  assert.ok(roomy.header > 0 && roomy.tabs > 0 && roomy.thread > 0);
   await page.evaluate(() => window.keyboard(400));
   await page.until(() => window.app.shadowRoot.querySelector('.shell[data-cramped]') !== null);
   await page.evaluate(() => {
@@ -211,5 +220,6 @@ test('a keyboard that leaves room keeps the header, and a blurred field brings t
     return true;
   });
   await page.until(() => window.app.shadowRoot.querySelector('.shell[data-cramped]') === null);
-  assert.ok((await page.evaluate(fit)).header > 0);
+  const back = await page.evaluate(fit);
+  assert.ok(back.header > 0 && back.tabs > 0 && back.thread > 0, JSON.stringify(back));
 });

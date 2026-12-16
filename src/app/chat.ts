@@ -338,7 +338,7 @@ export class SliccChat extends ThemedElement {
         line-height: var(--swc-line-height-200);
       }
       header {
-        display: flex;
+        display: var(--slicc-panel-header-display, flex);
         flex-wrap: nowrap;
         align-items: center;
         gap: var(--swc-spacing-50) var(--swc-spacing-100);

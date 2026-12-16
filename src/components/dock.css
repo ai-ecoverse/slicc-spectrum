@@ -67,6 +67,10 @@
   color: var(--spectrum-neutral-content-color-default, #292929);
 }
 
+.slicc-dock-theme .dv-tabs-and-actions-container {
+  display: var(--slicc-panel-header-display, flex);
+}
+
 .slicc-dock-theme .dv-tabs-container {
   --dv-tab-divider-color: transparent;
   scrollbar-width: none;

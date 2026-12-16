@@ -231,6 +231,9 @@ export class SliccApp extends ThemedElement {
     .shell[data-cramped] .rail.bottom {
       display: none;
     }
+    .shell[data-cramped] slicc-dock {
+      --slicc-panel-header-display: none;
+    }
     .shell[data-alone] header > :not(.brand),
     .shell[data-alone] main,
     .shell[data-alone] .rail.bottom {
