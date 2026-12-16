@@ -122,7 +122,7 @@ Ports can be mixed, real for some sections and dummy or idle for others, for exa
 
 The layout follows the app's width, reflected as its `screen` attribute: `phone` (under 640 px) has one column and a bottom bar, `tablet` (under 1200 px) two columns, `desktop` three.
 Elements you put in the app with `slot="status"` show in the header as compact status items.
-Files and diffs open next to the chat; any panel can ask for one with an `open-file` or `open-diff` event (`{ path }`), or call `app.open('file' | 'diff', path)`.
+Files and diffs open next to the chat on a desktop, and in the chat's column on a tablet; any panel can ask for one with an `open-file` or `open-diff` event (`{ path }`), or call `app.open('file' | 'diff', path)`.
 
 ### What's in it
 

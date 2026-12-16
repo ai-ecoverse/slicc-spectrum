@@ -70,9 +70,13 @@ export const railPitch = 52;
 
 export const phoneRail = ['chat', 'agents', 'files', 'changes', 'terminal', 'browser'];
 
-export function railCapacity(width: number, count: number): number {
-  if (!width) return count;
-  const slots = Math.max(1, Math.floor((width - 16 + 4) / railPitch));
+export const sideRailPitch = 36;
+
+export const coneGap = 5;
+
+export function railCapacity(size: number, count: number, pitch = railPitch): number {
+  if (!size) return count;
+  const slots = Math.max(1, Math.floor((size - 16 + 4) / pitch));
   return count <= slots ? count : Math.max(0, slots - 1);
 }
 
@@ -177,6 +181,8 @@ export class SliccApp extends ThemedElement {
   #variableFont: string | null = defaultVariableFont;
   #resize: ResizeObserver | null = null;
   #width = 0;
+  #height = 0;
+  #main: Element | null = null;
   #started: ScreenClass | null = null;
   #painted = '';
   #saving = false;
@@ -282,10 +288,6 @@ export class SliccApp extends ThemedElement {
       padding: var(--swc-spacing-100) 0;
       box-sizing: border-box;
       background: var(--swc-background-layer-1-color);
-    }
-    :host([screen='tablet']) .rail.left {
-      overflow-y: auto;
-      scrollbar-width: none;
     }
     .rail.drop {
       background: var(--swc-gray-200);
@@ -560,8 +562,7 @@ export class SliccApp extends ThemedElement {
       this.ownerDocument.documentElement.clientHeight,
       visual
     );
-    const active =
-      this.ownerDocument.activeElement === this ? deepActive(this.ownerDocument) : null;
+    const active = deepActive(this.renderRoot as ShadowRoot);
     const cramped =
       editable(active) &&
       !!globalThis.matchMedia?.('(pointer: coarse)').matches &&
@@ -607,16 +608,23 @@ export class SliccApp extends ThemedElement {
 
   #measure(): void {
     const width = this.getBoundingClientRect().width;
+    const height = this.#main?.getBoundingClientRect().height ?? 0;
     if (width > 0) {
       this.screen = screenClass(width);
-      if (width !== this.#width) {
+      if (width !== this.#width || height !== this.#height) {
         this.#width = width;
+        this.#height = height;
         this.requestUpdate();
       }
     }
   }
 
   protected updated(changed: PropertyValues<this>): void {
+    const main = this.renderRoot.querySelector('main');
+    if (main !== this.#main) {
+      this.#main = main;
+      if (main) this.#resize?.observe(main);
+    }
     const color = this.color;
     if (this.#painted && this.#painted !== color) {
       const root = this.renderRoot as ShadowRoot;
@@ -1021,11 +1029,11 @@ export class SliccApp extends ThemedElement {
     return port && !port.unavailable?.() ? port.changes().length : 0;
   }
 
-  #more(items: readonly Surface[]): TemplateResult | typeof nothing {
+  #more(items: readonly Surface[], placement: string): TemplateResult | typeof nothing {
     if (!items.length) return nothing;
     const changes = items.some((item) => item.id === 'changes') ? this.#changes() : 0;
     const label = changes ? `More panels, ${changeCount(changes)}` : 'More panels';
-    const menu = staticHtml`<sp-action-menu quiet size="m" label=${label} placement="top-end" @change=${(event: Event) => this.show((event.target as HTMLElement & { value: string }).value)}>
+    const menu = staticHtml`<sp-action-menu quiet size="m" label=${label} placement=${placement} @change=${(event: Event) => this.show((event.target as HTMLElement & { value: string }).value)}>
       <swc-icon-more slot="icon"></swc-icon-more>
       ${items.map((item) => staticHtml`<sp-menu-item value=${item.id}>${railIcon(item.icon)}${item.title}</sp-menu-item>`)}
     </sp-action-menu>`;
@@ -1035,17 +1043,28 @@ export class SliccApp extends ThemedElement {
   }
 
   #rail(items: readonly Surface[], side: string): TemplateResult {
-    const primary = side === 'bottom' ? items.filter((item) => phoneRail.includes(item.id)) : items;
+    const bottom = side === 'bottom';
+    const primary = bottom ? items.filter((item) => phoneRail.includes(item.id)) : items;
+    const cones = new Set(items.map((item) => item.cone).filter(Boolean)).size;
+    const room = bottom
+      ? this.#width
+      : this.screen === 'tablet' && this.#height
+        ? this.#height - coneGap * Math.max(0, cones - 1)
+        : 0;
+    const pitch = bottom ? railPitch : sideRailPitch;
     const fit =
       primary.length < items.length
-        ? Math.min(primary.length, railCapacity(this.#width, Infinity))
-        : railCapacity(this.#width, items.length);
-    const shown = side === 'bottom' ? primary.slice(0, fit) : items;
+        ? Math.min(primary.length, railCapacity(room, Infinity, pitch))
+        : railCapacity(room, items.length, pitch);
+    const shown = primary.slice(0, fit);
     const grouped = new Set(shown.map((item) => item.cone).filter(Boolean)).size > 1;
     return html`<nav class=${`rail ${side}`} aria-label=${`Panels, ${side}`} @dragover=${this.#railOver} @dragleave=${this.#railLeave} @drop=${this.#railDrop}>${shown.map(
       (item, index) =>
         html`${grouped && index && shown[index - 1].cone !== item.cone ? html`<span class="cones" aria-hidden="true"></span>` : nothing}${this.#railButton(item, side)}`
-    )}${this.#more(items.filter((item) => !shown.includes(item)))}</nav>`;
+    )}${this.#more(
+      items.filter((item) => !shown.includes(item)),
+      bottom ? 'top-end' : 'right-end'
+    )}</nav>`;
   }
 
   #rails(): {
