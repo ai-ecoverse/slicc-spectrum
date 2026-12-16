@@ -73,7 +73,14 @@ export function networkFixtures(scenario: NetworkScenario, now = Date.now()): Ne
     };
   }
   if (scenario === 'crest') {
-    return { route: 'crest', health: 'ok', detail: null, failures: [], extensionUrl };
+    return {
+      route: 'crest',
+      health: 'ok',
+      detail: null,
+      failures: [],
+      extensionUrl,
+      browser: { via: 'devtools' },
+    };
   }
   if (scenario === 'limited') {
     return {

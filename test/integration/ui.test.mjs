@@ -7859,6 +7859,29 @@ test('in Crest the Network panel says Crest reaches every site, with full access
   assert.deepEqual(page.errors, []);
 });
 
+test('in Crest the Network panel says the browser is driven through its DevTools port', async (t) => {
+  const page = await open(t, { network: 'crest' });
+  await page.evaluate(() => window.app.show('network'));
+  await page.until(
+    () =>
+      !!window
+        .$('slicc-app', 'slicc-dock')
+        .content('network')
+        ?.shadowRoot?.querySelector('section[aria-labelledby=state] [data-browser]')
+  );
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const line = window
+        .$('slicc-app', 'slicc-dock')
+        .content('network')
+        .shadowRoot.querySelector('section[aria-labelledby=state] [data-browser]');
+      return [line.dataset.browser, line.textContent.trim()];
+    }),
+    ['devtools', 'Browser automation: through this browser’s DevTools port.']
+  );
+  assert.deepEqual(page.errors, []);
+});
+
 test('Tailscale signs in with an auth key, picks an exit node and signs out', async (t) => {
   const page = await open(t, { network: 'ok', tailnet: 'needs-login' });
   await page.evaluate(() => window.app.show('network'));
