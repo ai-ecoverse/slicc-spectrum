@@ -46,7 +46,7 @@ import {
 import { installProperties } from './properties.ts';
 import { unreadLabel } from './support.ts';
 import { alone, tabsLight } from './tabs.ts';
-import { TerminalPanels } from './terminals.ts';
+import { deepActive, TerminalPanels } from './terminals.ts';
 import { theme } from './theme.ts';
 import { betaText, UpdateVisibility, updatesStatus } from './updates.ts';
 
@@ -122,6 +122,33 @@ function editable(node: EventTarget | null | undefined): node is HTMLElement {
   );
 }
 
+export const keyboardGap = 120;
+
+export const crampedHeight = 560;
+
+export interface Visible {
+  top: number;
+  height: number;
+}
+
+interface Viewport {
+  offsetTop: number;
+  height: number;
+  scale: number;
+}
+
+export function keyboardArea(
+  box: { top: number; bottom: number },
+  layout: number,
+  visual: Viewport | null | undefined
+): Visible | null {
+  if (!visual || Math.abs(visual.scale - 1) > 0.01 || layout - visual.height < keyboardGap)
+    return null;
+  const top = Math.max(box.top, visual.offsetTop);
+  const bottom = Math.min(box.bottom, visual.offsetTop + visual.height);
+  return bottom > top ? { top: top - box.top, height: bottom - top } : null;
+}
+
 export class SliccApp extends ThemedElement {
   static properties = {
     ...ThemedElement.properties,
@@ -160,6 +187,8 @@ export class SliccApp extends ThemedElement {
   #quietBoot = false;
   #seen = new WeakMap<AgentPort, Set<string>>();
   #settled = new WeakSet<AgentPort>();
+  #visible: Visible | null = null;
+  #cramped = false;
 
   constructor() {
     super();
@@ -197,6 +226,13 @@ export class SliccApp extends ThemedElement {
     }
     .shell slicc-live {
       flex: none;
+    }
+    .shell[data-cramped] > header,
+    .shell[data-cramped] .rail.bottom {
+      display: none;
+    }
+    .shell[data-cramped] slicc-dock {
+      --slicc-panel-header-display: none;
     }
     .shell[data-alone] header > :not(.brand),
     .shell[data-alone] main,
@@ -246,6 +282,10 @@ export class SliccApp extends ThemedElement {
       padding: var(--swc-spacing-100) 0;
       box-sizing: border-box;
       background: var(--swc-background-layer-1-color);
+    }
+    :host([screen='tablet']) .rail.left {
+      overflow-y: auto;
+      scrollbar-width: none;
     }
     .rail.drop {
       background: var(--swc-gray-200);
@@ -487,6 +527,7 @@ export class SliccApp extends ThemedElement {
     this.requestUpdate();
     this.#resize = new ResizeObserver(() => this.#measure());
     this.#resize.observe(this);
+    this.#watchViewport(true);
   }
 
   disconnectedCallback(): void {
@@ -495,7 +536,47 @@ export class SliccApp extends ThemedElement {
     this.#unlock();
     this.#hold.release();
     this.#resize?.disconnect();
+    this.#watchViewport(false);
   }
+
+  #watchViewport(on: boolean): void {
+    const method = on ? 'addEventListener' : 'removeEventListener';
+    for (const type of ['resize', 'scroll'])
+      globalThis.visualViewport?.[method](type, this.#viewport);
+    globalThis[method]('scroll', this.#viewport);
+    this[method]('focusin', this.#viewport);
+    this[method]('focusout', this.#blurred);
+    if (on) this.#viewport();
+  }
+
+  #blurred = (): void => {
+    setTimeout(this.#viewport);
+  };
+
+  #viewport = (): void => {
+    const visual = globalThis.visualViewport;
+    const visible = keyboardArea(
+      this.getBoundingClientRect(),
+      this.ownerDocument.documentElement.clientHeight,
+      visual
+    );
+    const active =
+      this.ownerDocument.activeElement === this ? deepActive(this.ownerDocument) : null;
+    const cramped =
+      editable(active) &&
+      !!globalThis.matchMedia?.('(pointer: coarse)').matches &&
+      (visual?.height ?? globalThis.innerHeight) < crampedHeight;
+    if (
+      cramped === this.#cramped &&
+      visible?.top === this.#visible?.top &&
+      visible?.height === this.#visible?.height
+    )
+      return;
+    this.#visible = visible;
+    this.#cramped = cramped;
+    this.toggleAttribute('keyboard', !!visible || cramped);
+    this.requestUpdate();
+  };
 
   get fontBase(): string | null {
     return this.#fontBase;
@@ -981,9 +1062,12 @@ export class SliccApp extends ThemedElement {
         ? [...sprinkles, ...this.#available().filter((item) => item.rail !== false)]
         : [];
     const phone = this.screen === 'phone';
+    const tablet = this.screen === 'tablet';
+    const right = all.filter((item) => item.side === 'right');
+    const left = all.filter((item) => item.side !== 'right');
     return {
-      left: this.#rail(phone ? [] : all.filter((item) => item.side !== 'right'), 'left'),
-      right: this.#rail(phone ? [] : all.filter((item) => item.side === 'right'), 'right'),
+      left: this.#rail(phone ? [] : tablet ? [...left, ...right] : left, 'left'),
+      right: this.#rail(phone || tablet ? [] : right, 'right'),
       bottom: phone ? this.#rail(all, 'bottom') : nothing,
     };
   }
@@ -1180,7 +1264,7 @@ export class SliccApp extends ThemedElement {
     const lonely = this.model?.tabs?.state().role === 'alone';
     const paused = followPage(this.model?.follow?.state());
     return html`<div class=${`swc-theme swc-theme--sizeM swc-theme--${color}`}><sp-theme system="spectrum-two" color=${color} scale="medium">
-      <div class="shell" ?data-alone=${lonely || !!paused}>
+      <div class="shell" ?data-alone=${lonely || !!paused} ?data-cramped=${this.#cramped} style=${this.#visible ? `block-size: ${this.#visible.height}px; transform: translateY(${this.#visible.top}px)` : nothing}>
         <header>
           <span class="brand">slicc</span>
           ${
