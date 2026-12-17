@@ -419,6 +419,37 @@ export function shown(dock: SliccDock, id: string): boolean {
   return ids.some((panel) => dock.api.getPanel(panel)?.api.isVisible === true);
 }
 
+export interface Seen {
+  shown: string[];
+  active: { id: string; params: PanelParams } | null;
+}
+
+export function seen(dock: SliccDock): Seen {
+  const active = dock.api.activePanel;
+  return {
+    shown: dock.api.panels.filter((panel) => panel.api.isVisible).map((panel) => panel.id),
+    active: active ? { id: active.id, params: { ...active.params } } : null,
+  };
+}
+
+export function carried(
+  id: string,
+  screen: ScreenClass,
+  items: readonly Surface[] = surfaces
+): boolean {
+  const open = surface(id, items)?.open ?? [];
+  return open.length === 0 || open.includes(screen);
+}
+
+export function reshow(dock: SliccDock, { shown, active }: Seen): void {
+  for (const group of dock.api.groups) {
+    if (shown.includes(group.activePanel?.id ?? '')) continue;
+    const next = group.panels.find((panel) => shown.includes(panel.id));
+    if (next) dock.reveal(next.id);
+  }
+  if (active) dock.api.getPanel(active.id)?.api.setActive();
+}
+
 export function sprinkleSurface(sprinkle: Sprinkle): Surface {
   return {
     id: `sprinkle:${sprinkle.id}`,
