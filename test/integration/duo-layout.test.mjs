@@ -405,3 +405,84 @@ test('after the app is moved, the tablet rail still follows the height of its ma
   assert.equal(fits, true);
   assert.deepEqual(page.errors, []);
 });
+
+const narrowed = async (page, id, [width, height, screen] = [900, 600, 'tablet']) => {
+  await page.send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await page.until(
+    ([width, screen]) => window.app.screen === screen && innerWidth === width,
+    [width, screen]
+  );
+  await settle(page);
+  return page.evaluate((id) => {
+    const dock = window.app.dock;
+    const panel = dock.api.getPanel(id);
+    const content = dock.content(id);
+    const inner = content?.screen ?? content;
+    const box = inner?.getBoundingClientRect();
+    return {
+      open: !!panel,
+      visible: panel?.api.isVisible === true,
+      activeTab: !!panel && panel.group.activePanel === panel,
+      active: dock.api.activePanel?.id === id,
+      sized: !!box && box.width > 0 && box.height > 0,
+      agents: dock.has('agents'),
+    };
+  }, id);
+};
+
+const kept = {
+  open: true,
+  visible: true,
+  activeTab: true,
+  active: true,
+  sized: true,
+  agents: true,
+};
+
+test('a terminal shown on a desktop stays shown, with a size, when the window narrows to a tablet and then a phone', async (t) => {
+  const page = await open(t, { width: 1280, height: 800 });
+  await page.until(() => window.app.screen === 'desktop');
+  await page.evaluate(() => {
+    window.app.show('terminal');
+    return true;
+  });
+  await page.until(() => {
+    const id = window.app.dock.api.activePanel?.id ?? '';
+    const box = window.app.dock.content(id)?.screen?.getBoundingClientRect();
+    return id.startsWith('terminal:') && box?.width > 0 && box.height > 0;
+  });
+  const id = await page.evaluate(() => window.app.dock.api.activePanel.id);
+  assert.deepEqual(await narrowed(page, id), kept);
+  await page.screenshot(new URL('narrowed-terminal.png', page.dir));
+  assert.deepEqual(await narrowed(page, id, [420, 860, 'phone']), { ...kept, agents: false });
+  await page.screenshot(new URL('narrowed-terminal-phone.png', page.dir));
+  assert.deepEqual(page.errors, []);
+});
+
+test('a file shown on a desktop stays the active tab of its group when the window narrows to a tablet', async (t) => {
+  const page = await open(t, { width: 1280, height: 800 });
+  await page.until(() => window.app.screen === 'desktop');
+  const id = 'file:/workspace/harbor/src/lib/units.ts';
+  await page.evaluate(() => {
+    window.app.open('file', '/workspace/harbor/src/lib/units.ts');
+    return true;
+  });
+  await page.until((id) => window.app.dock.api.getPanel(id)?.api.isVisible === true, id);
+  assert.deepEqual(await narrowed(page, id), kept);
+  assert.equal(
+    await page.evaluate(
+      (id) =>
+        window.app.dock.api.getPanel(id).group ===
+        window.app.dock.api.getPanel('chat:cone-sliccy').group,
+      id
+    ),
+    true
+  );
+  await page.screenshot(new URL('narrowed-file.png', page.dir));
+  assert.deepEqual(page.errors, []);
+});

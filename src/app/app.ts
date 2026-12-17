@@ -19,6 +19,7 @@ import { agentTitle, untitled, watchTitles } from './names.ts';
 import { networkHealth, networkIcon, networkLabel, networkStatus, remoteLight } from './network.ts';
 import { Panels } from './panel-command.ts';
 import {
+  carried,
   chatAgent,
   chatId,
   chats,
@@ -33,9 +34,12 @@ import {
   openSurface,
   openTerminal,
   type Placement,
+  reshow,
   type ScreenClass,
+  type Seen,
   type Surface,
   screenClass,
+  seen,
   shown,
   sprinkleSurface,
   surface,
@@ -755,6 +759,7 @@ export class SliccApp extends ThemedElement {
 
   #start(model: SliccModel): void {
     const dock = this.dock;
+    const before = this.#started ? seen(dock) : null;
     this.#saving = false;
     dock.factories = this.#factories(model);
     dock.accepts = [dipType];
@@ -781,8 +786,18 @@ export class SliccApp extends ThemedElement {
     this.#prune();
     if (!(this.#active() || chats(dock).length || dock.has('chat')) && model.agent.starting?.())
       this.#open('chat', false);
+    if (before) this.#keep(before);
     this.#saving = true;
     this.#save();
+  }
+
+  #keep(before: Seen): void {
+    const active = before.active;
+    if (active && !this.dock.has(active.id) && carried(active.id, this.screen, this.#available())) {
+      this.#open(active.id, false);
+      this.dock.api.getPanel(active.id)?.api.updateParameters(active.params);
+    }
+    reshow(this.dock, before);
   }
 
   #offered(layout: SerializedDockview | null, factories: SliccDock['factories']): boolean {
