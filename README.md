@@ -28,7 +28,7 @@ The terminal and kernel-model examples below also need slicc-kernel, which this 
 | `@ai-ecoverse/slicc-spectrum/dip-fences.json` | the test corpus for which ` ```shtml ` blocks in a reply become live dips |
 
 `dist/` is plain ESM with no bare imports and nothing loaded from a CDN (syntax highlighting and the terminal's VT core are WebAssembly inside `dist/`), so it can be served as static files, also from OPFS through the slicc-bios service worker, and works offline.
-TypeScript declarations are in `dist/types/`.
+TypeScript declarations are in `dist/types/`, with the types of the packages bundled into `dist/` (Lit, dockview) inlined, so they type-check with only this package installed.
 Building needs Node 24 or later.
 
 **Fonts.** Text is Adobe Clean Spectrum VF, falling back to Adobe Clean, and code is Source Code Pro, which ships in `dist/fonts/`.
