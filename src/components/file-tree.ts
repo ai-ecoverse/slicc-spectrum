@@ -79,8 +79,9 @@ ${fileName} [data-truncate-container] {
 `;
 
 function titled(root: ParentNode): void {
-  for (const row of root.querySelectorAll<HTMLElement>("[data-type='item'][aria-label]")) {
-    const name = row.getAttribute('aria-label') as string;
+  for (const row of root.querySelectorAll<HTMLElement>("[data-type='item'][data-item-path]")) {
+    const path = row.dataset.itemPath as string;
+    const name = path.slice(row.dataset.itemParentPath?.length ?? 0).replace(/\/$/, '');
     if (row.title !== name) row.title = name;
   }
 }
@@ -423,7 +424,7 @@ export class SliccFileTree extends HTMLElement {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['aria-label'],
+      attributeFilter: ['data-item-path', 'data-item-parent-path'],
     });
   }
 
