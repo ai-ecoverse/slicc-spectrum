@@ -231,6 +231,59 @@ test('a file name in a nested narrow tablet row keeps its first letters, an elli
   assert.deepEqual(page.errors, []);
 });
 
+test('a changed row in the Files panel is titled with its name alone, and says its git status in its accessible name and on its status mark', async (t) => {
+  const page = await open(t);
+  await viewport(page, 1280);
+  await page.evaluate(() => {
+    window.app.show('files');
+    return true;
+  });
+  const seen = {};
+  for (const path of [
+    'workspace/harbor/',
+    'workspace/harbor/src/lib/cache.ts',
+    'workspace/harbor/src/lib/units.ts',
+  ]) {
+    await page.until((path) => {
+      const row = window.treeRow(path);
+      row?.scrollIntoView({ block: 'center' });
+      return window.laidOut(row);
+    }, path);
+    const { result } = await page.send('Runtime.evaluate', {
+      expression: `window.treeRow(${JSON.stringify(path)})`,
+    });
+    const { nodes } = await page.send('Accessibility.getPartialAXTree', {
+      objectId: result.objectId,
+      fetchRelatives: false,
+    });
+    seen[path] = {
+      ...(await page.evaluate((path) => {
+        const row = window.treeRow(path);
+        const mark = row.querySelector("[data-item-section='git'] [title]");
+        return {
+          title: row.title,
+          mark: mark ? { text: mark.textContent, title: mark.title } : null,
+        };
+      }, path)),
+      name: nodes[0].name.value,
+    };
+  }
+  assert.deepEqual(seen, {
+    'workspace/harbor/': {
+      title: 'harbor',
+      mark: { text: '', title: 'Contains git status items' },
+      name: 'harbor, Contains git status items',
+    },
+    'workspace/harbor/src/lib/cache.ts': {
+      title: 'cache.ts',
+      mark: { text: 'M', title: 'Git status: modified' },
+      name: 'cache.ts, Git status: modified',
+    },
+    'workspace/harbor/src/lib/units.ts': { title: 'units.ts', mark: null, name: 'units.ts' },
+  });
+  assert.deepEqual(page.errors, []);
+});
+
 test('a tree row shows no focus ring after load, a panel shown by mouse, or a mouse click, and shows one after arrow keys and Tab', async (t) => {
   const page = await open(t);
   await viewport(page, 1280);
