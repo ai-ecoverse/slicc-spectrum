@@ -93,11 +93,13 @@ const react = Object.keys(metafile.inputs).filter((input) =>
 if (react.length > 0) throw new Error(`React must not be bundled: ${react.join(', ')}`);
 
 const tsc = fileURLToPath(new URL('./node_modules/.bin/tsc', import.meta.url));
+const types = new URL('./build/types/', import.meta.url);
+await rm(types, { recursive: true, force: true });
 execFileSync(tsc, ['-p', 'tsconfig.build.json'], { stdio: 'inherit' });
-const types = new URL('types/', dist);
 for (const name of await readdir(types, { recursive: true })) {
   if (!name.endsWith('.d.ts')) continue;
   const file = new URL(name, types);
   const source = await readFile(file, 'utf8');
   await writeFile(file, source.replace(/((?:from|import\() '\.\.?\/[^']+)\.ts'/g, "$1.js'"));
 }
+await import('./types.mjs');
