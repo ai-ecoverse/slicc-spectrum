@@ -120,7 +120,7 @@ Ports can be mixed, real for some sections and dummy or idle for others, for exa
 | `variableFont`, `fontBase` | where Adobe Clean comes from (see Fonts) |
 | `panels` | the `Panels` controller: `list`, `find`, `open`, `focus`, `close`, `move` and `reset` |
 
-The layout follows the app's width, reflected as its `screen` attribute: `phone` (under 640 px) has one column and a bottom bar, `tablet` (under 1200 px) two columns, `desktop` three. When the width crosses into another class, the panel you were on stays in view.
+The layout follows the app's width, reflected as its `screen` attribute: `phone` (under 640 px) has one column and a bottom bar, `tablet` (under 1200 px) two columns, `desktop` three. When the width crosses into another class, the panel you were on stays in view, if the new layout has room for it.
 Elements you put in the app with `slot="status"` show in the header as compact status items.
 Files and diffs open next to the chat on a desktop, and in the chat's column on a tablet; any panel can ask for one with an `open-file` or `open-diff` event (`{ path }`), or call `app.open('file' | 'diff', path)`.
 
