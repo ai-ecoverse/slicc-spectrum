@@ -406,14 +406,17 @@ test('after the app is moved, the tablet rail still follows the height of its ma
   assert.deepEqual(page.errors, []);
 });
 
-const narrowed = async (page, id) => {
+const narrowed = async (page, id, [width, height, screen] = [900, 600, 'tablet']) => {
   await page.send('Emulation.setDeviceMetricsOverride', {
-    width: 900,
-    height: 600,
+    width,
+    height,
     deviceScaleFactor: 1,
     mobile: false,
   });
-  await page.until(() => window.app.screen === 'tablet' && innerWidth === 900);
+  await page.until(
+    ([width, screen]) => window.app.screen === screen && innerWidth === width,
+    [width, screen]
+  );
   await settle(page);
   return page.evaluate((id) => {
     const dock = window.app.dock;
@@ -441,7 +444,7 @@ const kept = {
   agents: true,
 };
 
-test('a terminal shown on a desktop stays shown, with a size, when the window narrows to a tablet', async (t) => {
+test('a terminal shown on a desktop stays shown, with a size, when the window narrows to a tablet and then a phone', async (t) => {
   const page = await open(t, { width: 1280, height: 800 });
   await page.until(() => window.app.screen === 'desktop');
   await page.evaluate(() => {
@@ -456,6 +459,8 @@ test('a terminal shown on a desktop stays shown, with a size, when the window na
   const id = await page.evaluate(() => window.app.dock.api.activePanel.id);
   assert.deepEqual(await narrowed(page, id), kept);
   await page.screenshot(new URL('narrowed-terminal.png', page.dir));
+  assert.deepEqual(await narrowed(page, id, [420, 860, 'phone']), { ...kept, agents: false });
+  await page.screenshot(new URL('narrowed-terminal-phone.png', page.dir));
   assert.deepEqual(page.errors, []);
 });
 

@@ -12060,6 +12060,8 @@ test('a terminal remounted after a phone round trip lays out its history at the 
   for (let round = 0; round < 2; round++) {
     await viewport(420);
     await page.until(() => document.querySelector('slicc-app').screen === 'phone');
+    await page.until(() => !!window.$('slicc-app', '.rail.bottom [data-surface=chat]'));
+    await page.evaluate(() => window.$('slicc-app', '.rail.bottom [data-surface=chat]').click());
     await page.until(() => !window.terminal());
     await viewport(1280);
     await page.until(() => document.querySelector('slicc-app').screen === 'desktop');
