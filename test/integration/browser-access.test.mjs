@@ -55,7 +55,7 @@ async function open(t, params = {}, width = 1280, height = 1000) {
     return true;
   });
   await page.evaluate(() => window.app.show('network'));
-  await page.until(() => !!window.row('link-dock')?.querySelector('[data-access]'));
+  await page.until(() => !!window.row('link-dock')?.querySelector('[data-access], sp-switch'));
   return page;
 }
 
@@ -145,6 +145,100 @@ test('Allow on the Browser confirm grants it through setAccess', async (t) => {
   assert.equal(await page.evaluate(() => window.granted('link-dock').control), false);
   assert.deepEqual(page.errors, []);
 });
+
+const states = {
+  toggle: (id, action) => {
+    const toggle = window.row(id).querySelector(`[data-action=${action}]`);
+    return toggle.updateComplete.then(() => ({
+      checked: toggle.checked,
+      aria: toggle.shadowRoot.querySelector('input').getAttribute('aria-checked'),
+      disabled: toggle.disabled,
+    }));
+  },
+  granted: (id, [area, key]) =>
+    window.model.network.status().links.devices.find((device) => device.id === id)[area][key],
+  click: (id, action) => {
+    window.row(id).querySelector(`[data-action=${action}]`).click();
+    return true;
+  },
+};
+
+const off = { checked: false, aria: 'false', disabled: false };
+
+for (const [label, links, id, action, path, on] of [
+  ['View', 'followers', 'link-reef', 'access-view', ['access', 'view'], true],
+  ['Control', 'followers', 'link-reef', 'access-control', ['access', 'control'], false],
+  ['Terminal', 'followers', 'link-reef', 'access-terminal', ['access', 'terminal'], false],
+  ['Browser', 'followers', 'link-dock', 'access-browser', ['access', 'browser'], false],
+  ['Allow remote control', 'linked', 'link-dock', 'remote-control', ['control', 'allowed'], false],
+]) {
+  test(`${label} stays off while its confirm is open, off after Cancel and Escape, and on after Allow`, async (t) => {
+    const page = await open(t, { links });
+    const toggle = () => page.evaluate(states.toggle, id, action);
+    const granted = () => page.evaluate(states.granted, id, path);
+    const click = () => page.evaluate(states.click, id, action);
+    const settled = async () => {
+      await page.until(() => window.dialog() === null);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.deepEqual(await toggle(), off);
+      assert.equal(await granted(), false);
+    };
+
+    if (on) {
+      await click();
+      await page.until(
+        (id, [area, key]) =>
+          window.model.network.status().links.devices.find((device) => device.id === id)[area][
+            key
+          ] === false,
+        id,
+        path
+      );
+      assert.equal(await page.evaluate(() => window.dialog()), null);
+      await page.until(
+        (id, action) => !window.row(id).querySelector(`[data-action=${action}]`).disabled,
+        id,
+        action
+      );
+    }
+    assert.deepEqual(await toggle(), off);
+
+    await click();
+    await page.until(() => window.dialog() !== null);
+    assert.deepEqual(await toggle(), off);
+    await page.evaluate(() => window.answer(false));
+    await settled();
+
+    await click();
+    await page.until(() => window.dialog() !== null);
+    await page.until(
+      () => window.$('slicc-app', 'slicc-confirm').shadowRoot.activeElement?.dataset.cancel === ''
+    );
+    assert.deepEqual(await toggle(), off);
+    await page.press('Escape');
+    await settled();
+
+    await click();
+    await page.until(() => window.dialog() !== null);
+    assert.deepEqual(await toggle(), off);
+    await page.evaluate(() => window.answer(true));
+    await page.until(() => window.dialog() === null);
+    await page.until(states.granted, id, path);
+    await page.until(
+      (id, action) => {
+        const toggle = window.row(id).querySelector(`[data-action=${action}]`);
+        return toggle.updateComplete.then(
+          () =>
+            toggle.checked === true &&
+            toggle.shadowRoot.querySelector('input').getAttribute('aria-checked') === 'true'
+        );
+      },
+      id,
+      action
+    );
+    assert.deepEqual(page.errors, []);
+  });
+}
 
 test('a cdp chip with an empty what renders without a stray separator', async (t) => {
   const page = await open(t, { live: 'screen' });
