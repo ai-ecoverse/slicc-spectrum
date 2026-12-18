@@ -121,7 +121,20 @@ export const bridge = `(() => {
     const get = (status === 303 && request.method !== 'GET' && request.method !== 'HEAD') || ((status === 301 || status === 302) && request.method === 'POST');
     const headers = new Headers(request.headers);
     if (get) for (const name of ['content-encoding', 'content-language', 'content-location', 'content-type']) headers.delete(name);
-    const init = { method: get ? 'GET' : request.method, headers, body: get ? null : payload, signal: request.signal, redirect: request.redirect };
+    const init = {
+      method: get ? 'GET' : request.method,
+      headers,
+      body: get ? null : payload,
+      mode: request.mode,
+      credentials: request.credentials,
+      cache: request.cache,
+      referrer: request.referrer,
+      referrerPolicy: request.referrerPolicy,
+      integrity: request.integrity,
+      keepalive: request.keepalive,
+      signal: request.signal,
+      redirect: request.redirect,
+    };
     return send(new URL(location, request.url).href, init, hops + 1).then((response) => Object.defineProperty(response, 'redirected', { value: true }));
   };
   const exchange = (request, base, payload, hops) => new Promise((resolve, reject) => {
@@ -228,7 +241,8 @@ export const bridge = `(() => {
     if (!action || !scope(action)) return;
     const url = new URL(action, document.baseURI);
     const data = new FormData(form, submitter || null);
-    const entries = [...data].map(([name, value]) => [name, typeof value === 'string' ? value : value.name]);
+    const lines = (text) => text.replace(/\\r\\n|\\r|\\n/g, '\\r\\n');
+    const entries = [...data].map(([name, value]) => [lines(name), lines(typeof value === 'string' ? value : value.name)]);
     const init = { method: method === 'post' ? 'POST' : 'GET', redirect: 'manual', headers: {} };
     if (init.method === 'GET') url.search = new URLSearchParams(entries).toString();
     else if (enctype === 'multipart/form-data') init.body = data;
@@ -1022,17 +1036,20 @@ export class SliccSprinkle extends ThemedElement {
   #document(data: Sprinkle, state?: { value: unknown }): string {
     const framed = !!this.model?.sprinkles.frameOpen;
     const key = `${!!state}\n${framed}\n${data.name}\n${data.html}`;
-    if (this.#frame.key !== key)
+    if (this.#frame.key !== key) {
+      this.#closeAll();
       this.#frame = {
         key,
         doc: frameDocument(data.html, this.color, data.name, state, '', framed),
       };
+    }
     return this.#frame.doc;
   }
 
   protected updated(changed: PropertyValues): void {
     super.updated(changed);
     const frame = this.#sprinkleFrame();
+    if (!frame) this.#closeAll();
     frame?.contentWindow?.postMessage({ type: 'slicc-theme', color: this.color }, '*');
     if (frame && this.#focusLater) {
       this.#focusLater = false;

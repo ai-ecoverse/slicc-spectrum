@@ -16,6 +16,8 @@ const probeHtml = `<!DOCTYPE html><html><head></head><body>
 <form id="stopped" action="cgi-bin/stopped" method="post"><input name="kept" value="yes"><button id="stopped-go">Stopped</button></form>
 <form id="halted" action="https://example.invalid/halted" method="post"><button id="halted-go">Halted</button></form>
 <form id="override" action="https://example.invalid/away"><button id="override-go" formaction="cgi-bin/override" formmethod="post">Override</button></form>
+<form id="notes" action="cgi-bin/notes" method="post"><textarea name="note">high
+low</textarea><input type="hidden" name="to&#13;do" value="ebb&#13;&#10;flow"><button id="notes-go">Notes</button><button id="notes-plain" formaction="cgi-bin/notes-plain" formenctype="text/plain">Plain</button><button id="notes-get" formaction="cgi-bin/notes-get" formmethod="get">Get</button><button id="notes-multipart" formaction="cgi-bin/notes-multipart" formenctype="multipart/form-data">Multipart</button></form>
 <script>
   window.loaded = Math.random().toString(36).slice(2);
   window.replies = [];
@@ -45,6 +47,7 @@ async function open(t, params = {}) {
   await page.goto(`/ui/?${new URLSearchParams({ delay: '5', color: 'light', ...params })}`);
   await page.until(() => window.ready === true);
   await page.evaluate((html) => {
+    window.probeHtml = html;
     const sprinkles = window.model.sprinkles;
     const list = sprinkles.list.bind(sprinkles);
     sprinkles.list = () => [
@@ -55,7 +58,7 @@ async function open(t, params = {}) {
         title: 'Tide log',
         icon: 'hand',
         agentId: 'cone-sliccy',
-        html,
+        html: window.probeHtml,
       },
     ];
     window.b64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
@@ -145,6 +148,12 @@ async function open(t, params = {}) {
       plain: () => text(200, 'noted'),
       override: () => text(200, 'overridden'),
       stopped: () => text(200, 'kept'),
+      notes: () => text(200, 'noted'),
+      'notes-plain': () => text(200, 'noted'),
+      'notes-get': () => text(200, 'noted'),
+      'notes-multipart': () => text(200, 'noted'),
+      elsewhere: (request) =>
+        text(302, '', [['Location', new URLSearchParams(request.query).get('to')]]),
     };
     const call = sprinkles.call.bind(sprinkles);
     sprinkles.call = async (id, method, args) => {
@@ -206,7 +215,14 @@ async function open(t, params = {}) {
   };
   const log = (method) =>
     page.evaluate((method) => window.cgiLog.filter((entry) => entry.method === method), method);
-  return { page, run, log };
+  const request = async (path) => {
+    await page.until((path) => window.cgiLog.some((entry) => entry.args[0].path === path), path);
+    const entry = (await log('cgi')).find((item) => item.args[0].path === path);
+    const type = entry.args[0].headers.find(([name]) => name === 'content-type')?.[1] ?? null;
+    const body = await page.evaluate((body) => window.unb64(body), entry.args[0].body);
+    return { method: entry.args[0].method, query: entry.args[0].query, type, body };
+  };
+  return { page, run, log, request };
 }
 
 test('a sprinkle fetches its own cgi-bin/ like the loose-ends panel, as a streamed Response', async (t) => {
@@ -360,7 +376,7 @@ test('a sprinkle fetches its own cgi-bin/ like the loose-ends panel, as a stream
 });
 
 test('forms under cgi-bin/ post through the bridge, and no form navigates the frame', async (t) => {
-  const { page, run, log } = await open(t);
+  const { page, run, log, request } = await open(t);
   assert.equal(
     await page.evaluate(() =>
       window.probeElement.shadowRoot.querySelector('iframe').getAttribute('sandbox')
@@ -368,13 +384,6 @@ test('forms under cgi-bin/ post through the bridge, and no form navigates the fr
     'allow-scripts allow-forms'
   );
   const loaded = await run('return window.loaded;');
-  const request = async (path) => {
-    await page.until((path) => window.cgiLog.some((entry) => entry.args[0].path === path), path);
-    const entry = (await log('cgi')).find((item) => item.args[0].path === path);
-    const type = entry.args[0].headers.find(([name]) => name === 'content-type')?.[1] ?? null;
-    const body = await page.evaluate((body) => window.unb64(body), entry.args[0].body);
-    return { method: entry.args[0].method, query: entry.args[0].query, type, body };
-  };
 
   await run(`document.getElementById('upload-go').click();`);
   const upload = await request('upload');
@@ -473,6 +482,93 @@ test('forms under cgi-bin/ post through the bridge, and no form navigates the fr
   );
   await page.until(async () => (await window.probe(window.probeElement, 'return 1'))?.value === 1);
   assert.notEqual(await run('return window.loaded;'), loaded);
+  assert.deepEqual(page.errors, []);
+});
+
+test('forms send a lone LF or CR in a name or value as CRLF, as a browser does', async (t) => {
+  const { page, run, request } = await open(t);
+  const query = 'note=high%0D%0Alow&to%0D%0Ado=ebb%0D%0Aflow';
+  await run(`document.getElementById('notes-go').click();`);
+  assert.deepEqual(await request('notes'), {
+    method: 'POST',
+    query: '',
+    type: 'application/x-www-form-urlencoded',
+    body: query,
+  });
+  await run(`document.getElementById('notes-plain').click();`);
+  assert.deepEqual(await request('notes-plain'), {
+    method: 'POST',
+    query: '',
+    type: 'text/plain',
+    body: 'note=high\r\nlow\r\nto\r\ndo=ebb\r\nflow\r\n',
+  });
+  await run(`document.getElementById('notes-get').click();`);
+  assert.deepEqual(await request('notes-get'), { method: 'GET', query, type: null, body: null });
+  await run(`document.getElementById('notes-multipart').click();`);
+  const multipart = await request('notes-multipart');
+  assert.match(multipart.body, /name="note"\r\n\r\nhigh\r\nlow\r\n/);
+  assert.match(multipart.body, /name="to%0D%0Ado"\r\n\r\nebb\r\nflow\r\n/);
+  assert.deepEqual(page.errors, []);
+});
+
+test('rebuilding the frame for new html or another sprinkle closes its open cgi-bin/ streams', async (t) => {
+  const { page, run, log } = await open(t);
+  const opened = async (stream) => {
+    await run(`fetch('cgi-bin/slow').then((res) => res.body.getReader().read()); return 1;`);
+    await page.until(
+      (stream) =>
+        window.cgiLog.some((entry) => entry.method === 'cgiRead' && entry.args[0] === stream),
+      stream
+    );
+  };
+  const closed = (stream) =>
+    page.until(
+      (stream) =>
+        window.cgiLog.some((entry) => entry.method === 'cgiClose' && entry.args[0] === stream),
+      stream
+    );
+
+  await opened('stream-1');
+  await page.evaluate(() => {
+    window.probeHtml = window.probeHtml.replace('<body>', '<body><p id="turned">Tide turned</p>');
+    window.probeElement.requestUpdate();
+    return true;
+  });
+  await closed('stream-1');
+  await page.until(
+    async () =>
+      (await window.probe(window.probeElement, 'return document.getElementById("turned")?.id'))
+        ?.value === 'turned'
+  );
+
+  await opened('stream-2');
+  await page.evaluate(() => {
+    window.probeElement.sprinkle = 'cgi-elsewhere';
+    return true;
+  });
+  await closed('stream-2');
+  assert.deepEqual(
+    (await log('cgiClose')).map((entry) => [entry.id, entry.args[0]]),
+    [
+      ['cgi-probe', 'stream-1'],
+      ['cgi-probe', 'stream-2'],
+    ]
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('a cgi-bin/ redirect out of cgi-bin/ keeps the fetch mode, as a real fetch does', async (t) => {
+  const { page, run } = await open(t);
+  const chart = '/ui/tide-chart.json';
+  const answer = await run(`
+    const to = 'cgi-bin/elsewhere?to=' + encodeURIComponent(${JSON.stringify(new URL(chart, chrome.url).href)});
+    const name = (promise) => promise.then((res) => res.status, (error) => error.name);
+    return { cors: await name(fetch(to)), same: await name(fetch(to, { mode: 'same-origin' })) };`);
+  assert.deepEqual(answer, { cors: 'TypeError', same: 'TypeError' });
+  assert.deepEqual(
+    chrome.requests.filter((path) => path === chart),
+    [chart]
+  );
   assert.deepEqual(page.errors, []);
 });
 
