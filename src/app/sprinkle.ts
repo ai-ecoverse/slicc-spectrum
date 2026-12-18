@@ -1022,17 +1022,20 @@ export class SliccSprinkle extends ThemedElement {
   #document(data: Sprinkle, state?: { value: unknown }): string {
     const framed = !!this.model?.sprinkles.frameOpen;
     const key = `${!!state}\n${framed}\n${data.name}\n${data.html}`;
-    if (this.#frame.key !== key)
+    if (this.#frame.key !== key) {
+      this.#closeAll();
       this.#frame = {
         key,
         doc: frameDocument(data.html, this.color, data.name, state, '', framed),
       };
+    }
     return this.#frame.doc;
   }
 
   protected updated(changed: PropertyValues): void {
     super.updated(changed);
     const frame = this.#sprinkleFrame();
+    if (!frame) this.#closeAll();
     frame?.contentWindow?.postMessage({ type: 'slicc-theme', color: this.color }, '*');
     if (frame && this.#focusLater) {
       this.#focusLater = false;

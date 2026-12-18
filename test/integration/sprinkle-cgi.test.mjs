@@ -45,6 +45,7 @@ async function open(t, params = {}) {
   await page.goto(`/ui/?${new URLSearchParams({ delay: '5', color: 'light', ...params })}`);
   await page.until(() => window.ready === true);
   await page.evaluate((html) => {
+    window.probeHtml = html;
     const sprinkles = window.model.sprinkles;
     const list = sprinkles.list.bind(sprinkles);
     sprinkles.list = () => [
@@ -55,7 +56,7 @@ async function open(t, params = {}) {
         title: 'Tide log',
         icon: 'hand',
         agentId: 'cone-sliccy',
-        html,
+        html: window.probeHtml,
       },
     ];
     window.b64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
@@ -473,6 +474,52 @@ test('forms under cgi-bin/ post through the bridge, and no form navigates the fr
   );
   await page.until(async () => (await window.probe(window.probeElement, 'return 1'))?.value === 1);
   assert.notEqual(await run('return window.loaded;'), loaded);
+  assert.deepEqual(page.errors, []);
+});
+
+test('rebuilding the frame for new html or another sprinkle closes its open cgi-bin/ streams', async (t) => {
+  const { page, run, log } = await open(t);
+  const opened = async (stream) => {
+    await run(`fetch('cgi-bin/slow').then((res) => res.body.getReader().read()); return 1;`);
+    await page.until(
+      (stream) =>
+        window.cgiLog.some((entry) => entry.method === 'cgiRead' && entry.args[0] === stream),
+      stream
+    );
+  };
+  const closed = (stream) =>
+    page.until(
+      (stream) =>
+        window.cgiLog.some((entry) => entry.method === 'cgiClose' && entry.args[0] === stream),
+      stream
+    );
+
+  await opened('stream-1');
+  await page.evaluate(() => {
+    window.probeHtml = window.probeHtml.replace('<body>', '<body><p id="turned">Tide turned</p>');
+    window.probeElement.requestUpdate();
+    return true;
+  });
+  await closed('stream-1');
+  await page.until(
+    async () =>
+      (await window.probe(window.probeElement, 'return document.getElementById("turned")?.id'))
+        ?.value === 'turned'
+  );
+
+  await opened('stream-2');
+  await page.evaluate(() => {
+    window.probeElement.sprinkle = 'cgi-elsewhere';
+    return true;
+  });
+  await closed('stream-2');
+  assert.deepEqual(
+    (await log('cgiClose')).map((entry) => [entry.id, entry.args[0]]),
+    [
+      ['cgi-probe', 'stream-1'],
+      ['cgi-probe', 'stream-2'],
+    ]
+  );
   assert.deepEqual(page.errors, []);
 });
 
