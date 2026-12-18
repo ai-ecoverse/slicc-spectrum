@@ -117,9 +117,12 @@ export const bridge = `(() => {
   };
   const redirect = (request, payload, status, location, hops) => {
     if (request.redirect === 'error') throw new TypeError('fetch: the response redirects and redirect is error');
+    const target = new URL(location, request.url);
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') throw new TypeError('fetch: the response redirects to a URL that is not HTTP(S)');
     if (hops >= 20) throw new TypeError('fetch: more than 20 redirects');
     const get = (status === 303 && request.method !== 'GET' && request.method !== 'HEAD') || ((status === 301 || status === 302) && request.method === 'POST');
     const headers = new Headers(request.headers);
+    if (target.origin !== new URL(request.url).origin) headers.delete('authorization');
     if (get) for (const name of ['content-encoding', 'content-language', 'content-location', 'content-type']) headers.delete(name);
     const init = {
       method: get ? 'GET' : request.method,
@@ -135,7 +138,7 @@ export const bridge = `(() => {
       signal: request.signal,
       redirect: request.redirect,
     };
-    return send(new URL(location, request.url).href, init, hops + 1).then((response) => Object.defineProperty(response, 'redirected', { value: true }));
+    return send(target.href, init, hops + 1).then((response) => Object.defineProperty(response, 'redirected', { value: true }));
   };
   const exchange = (request, base, payload, hops) => new Promise((resolve, reject) => {
     const { signal } = request;
