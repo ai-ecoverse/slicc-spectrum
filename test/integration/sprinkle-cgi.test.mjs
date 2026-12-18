@@ -1,9 +1,39 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { createServer } from 'node:http';
+import { after, before, test } from 'node:test';
 import { launch } from './chrome.mjs';
 
 const chrome = await launch();
 after(() => chrome.close());
+
+const reached = [];
+const elsewhere = createServer((request, response) => {
+  const headers = {
+    'access-control-allow-origin': '*',
+    'cross-origin-resource-policy': 'cross-origin',
+    'cache-control': 'no-store',
+  };
+  const { pathname } = new URL(request.url, 'http://127.0.0.1');
+  reached.push([request.method, pathname, request.headers.authorization ?? null]);
+  if (request.method === 'OPTIONS') {
+    return response
+      .writeHead(204, { ...headers, 'access-control-allow-headers': 'authorization' })
+      .end();
+  }
+  response.writeHead(200, { ...headers, 'content-type': 'text/plain' }).end('away');
+});
+let origin = '';
+before(async () => {
+  await new Promise((done) => elsewhere.listen(0, '127.0.0.1', done));
+  origin = `http://127.0.0.1:${elsewhere.address().port}`;
+});
+after(
+  () =>
+    new Promise((done) => {
+      elsewhere.close(done);
+      elsewhere.closeAllConnections();
+    })
+);
 
 const probeHtml = `<!DOCTYPE html><html><head></head><body>
 <form id="add" action="cgi-bin/add?from=form" method="post"><input name="title" value="Ship it &amp; more"><button id="add-go">Add</button></form>
@@ -569,6 +599,38 @@ test('a cgi-bin/ redirect out of cgi-bin/ keeps the fetch mode, as a real fetch 
     chrome.requests.filter((path) => path === chart),
     [chart]
   );
+  assert.deepEqual(page.errors, []);
+});
+
+test('a cgi-bin/ redirect to another origin drops Authorization, and one to its own origin keeps it', async (t) => {
+  const { page, run, log } = await open(t);
+  reached.length = 0;
+  const answer = await run(`
+    const headers = { Authorization: 'Bearer tide' };
+    const away = await fetch('cgi-bin/elsewhere?to=' + encodeURIComponent(${JSON.stringify(`${origin}/tides`)}), { headers });
+    const home = await fetch('cgi-bin/moved', { headers });
+    return { away: [away.status, away.redirected, await away.text()], home: [home.status, home.redirected, (await home.json()).ok] };`);
+  assert.deepEqual(answer, { away: [200, true, 'away'], home: [200, true, true] });
+  assert.deepEqual(reached, [['GET', '/tides', null]]);
+  const sent = (await log('cgi')).map((entry) => [
+    entry.args[0].path,
+    Object.fromEntries(entry.args[0].headers).authorization,
+  ]);
+  assert.deepEqual(sent, [
+    ['elsewhere', 'Bearer tide'],
+    ['moved', 'Bearer tide'],
+    ['items', 'Bearer tide'],
+  ]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a cgi-bin/ redirect to a URL that is not HTTP(S) rejects, as a real fetch does', async (t) => {
+  const { page, run } = await open(t);
+  const answer = await run(`
+    const name = (promise) => promise.then((res) => res.status, (error) => error.name);
+    const to = (url) => fetch('cgi-bin/elsewhere?to=' + encodeURIComponent(url));
+    return { data: await name(to('data:text/plain,away')), blob: await name(to(URL.createObjectURL(new Blob(['away'])))) };`);
+  assert.deepEqual(answer, { data: 'TypeError', blob: 'TypeError' });
   assert.deepEqual(page.errors, []);
 });
 
