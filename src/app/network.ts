@@ -189,6 +189,12 @@ export function terminalsText(count: number): string {
   return count === 1 ? 'Terminal open' : `${count} terminals open`;
 }
 
+export function turningOn(event: Event): boolean {
+  const on = (event.target as HTMLElement & { checked: boolean }).checked;
+  if (on) event.preventDefault();
+  return on;
+}
+
 const again = 'Unlinking it, or a new certificate on it, turns this off again.';
 
 export function accessConfirm(device: LinkedDevice, key: AccessKey | 'follow'): ConfirmOptions {
@@ -1342,15 +1348,11 @@ export class SliccNetwork extends ModelElement {
     if (!port.setRemoteControl) {
       return html`<span class="muted" data-control=${control.allowed ? 'allowed' : 'off'}>${control.allowed ? 'Remote control allowed.' : 'Remote control not allowed.'}</span>`;
     }
-    return html`<sp-switch class="control" data-action="remote-control" .checked=${live(control.allowed)} ?disabled=${this.busy !== ''} @change=${(event: Event) => this.#setControl(port, device, event.target as HTMLElement & { checked: boolean })}>Allow remote control</sp-switch>`;
+    return html`<sp-switch class="control" data-action="remote-control" .checked=${live(control.allowed)} ?disabled=${this.busy !== ''} @change=${(event: Event) => this.#setControl(port, device, event)}>Allow remote control</sp-switch>`;
   }
 
-  async #setControl(
-    port: NetworkPort,
-    device: LinkedDevice,
-    toggle: { checked: boolean }
-  ): Promise<void> {
-    const allowed = toggle.checked;
+  async #setControl(port: NetworkPort, device: LinkedDevice, event: Event): Promise<void> {
+    const allowed = turningOn(event);
     if (allowed) {
       const ok = await confirm({
         title: `Allow remote control from ${device.name}?`,
@@ -1358,10 +1360,7 @@ export class SliccNetwork extends ModelElement {
         action: 'Allow',
         variant: 'confirmation',
       });
-      if (!ok) {
-        toggle.checked = false;
-        return;
-      }
+      if (!ok) return;
     }
     await this.#act(
       `control:${device.id}`,
@@ -1403,7 +1402,7 @@ export class SliccNetwork extends ModelElement {
     }
     return html`<div class="access" role="group" aria-label=${`Allow from ${device.name}`} data-access="edit">
       <span class="muted" aria-hidden="true">Allow</span>
-      ${keys.map((key) => html`<sp-switch size="s" data-action=${`access-${key}`} .checked=${live(!!access[key])} ?disabled=${this.busy !== '' || (key === 'control' && access.view === false)} @change=${(event: Event) => this.#setAccess(port, device, key, event.target as HTMLElement & { checked: boolean })}>${accessLabels[key]}</sp-switch>`)}
+      ${keys.map((key) => html`<sp-switch size="s" data-action=${`access-${key}`} .checked=${live(!!access[key])} ?disabled=${this.busy !== '' || (key === 'control' && access.view === false)} @change=${(event: Event) => this.#setAccess(port, device, key, event)}>${accessLabels[key]}</sp-switch>`)}
     </div>`;
   }
 
@@ -1411,13 +1410,10 @@ export class SliccNetwork extends ModelElement {
     port: NetworkPort,
     device: LinkedDevice,
     key: AccessKey,
-    toggle: { checked: boolean }
+    event: Event
   ): Promise<void> {
-    const allowed = toggle.checked;
-    if (allowed && !(await confirm(accessConfirm(device, key)))) {
-      toggle.checked = false;
-      return;
-    }
+    const allowed = turningOn(event);
+    if (allowed && !(await confirm(accessConfirm(device, key)))) return;
     await this.#act(
       `access:${device.id}`,
       () => port.setAccess?.(device.id, key, allowed),
