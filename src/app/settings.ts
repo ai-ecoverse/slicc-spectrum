@@ -232,13 +232,31 @@ function registrations(): Record<string, string> {
   }
 }
 
-function register(server: string, url: string | undefined): void {
+function register(server: string, url: string | undefined): boolean {
   const all = registrations();
   if (url) all[server] = url;
   else delete all[server];
   try {
     globalThis.localStorage.setItem(mcpRegistrations, JSON.stringify(all));
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const storageFull =
+  'This browser’s storage is full, so SLICC couldn’t remember this server’s address. Free some space and try again.';
+
+async function bind(vault: VaultPort | undefined, server: string, url: string): Promise<void> {
+  const old = registrations()[server];
+  const moved = old && old !== url ? { mcp: [{ server, url: old }] } : undefined;
+  const added = { mcp: [{ server, url }] };
+  await vault?.endpoints?.({ ...(moved ? { remove: moved } : {}), add: added });
+  if (register(server, url) || old === url) return;
+  await vault
+    ?.endpoints?.({ remove: added, ...(moved ? { add: moved } : {}) })
+    .catch(() => undefined);
+  throw new Error(storageFull);
 }
 
 function words(message: string, word: string): boolean {
@@ -951,7 +969,7 @@ export class SliccSettings extends ThemedElement {
     try {
       if (keyed) await vault.put?.(recordName(account), value, undefined, options);
       else if (settings) await vault.settings?.(recordName(account), 'model', settings);
-      if (url) await this.#endpoint(account, vault, url);
+      if (url) await bind(vault, serverOf(account), url);
     } catch (error) {
       this.#busy(id, false);
       if (this.model === model) this.#refused(account, failureText(error), keyed);
@@ -967,16 +985,6 @@ export class SliccSettings extends ThemedElement {
         if (this.model === model && this.failure?.id !== id)
           this.failure = { id, message: failureText(error) };
       });
-  }
-
-  async #endpoint(account: Account, vault: VaultPort, url: string): Promise<void> {
-    const server = serverOf(account);
-    const old = registrations()[server];
-    await vault.endpoints?.({
-      ...(old && old !== url ? { remove: { mcp: [{ server, url: old }] } } : {}),
-      add: { mcp: [{ server, url }] },
-    });
-    register(server, url);
   }
 
   #held(account: Account): boolean {
@@ -1058,7 +1066,7 @@ export class SliccSettings extends ThemedElement {
     this.#busy(id, true);
     if (url) {
       try {
-        await this.#endpoint(account, vault, url);
+        await bind(vault, serverOf(account), url);
       } catch (error) {
         this.#busy(id, false);
         if (this.model === model) this.#refused(account, failureText(error), false);
@@ -1486,18 +1494,12 @@ export class SliccSettings extends ThemedElement {
 
   async #reconnectMcp(account: Account, url: string): Promise<void> {
     const model = this.model as SliccModel;
-    const server = serverOf(account);
-    const old = registrations()[server];
     if (!(await this.#confirmUrl(url))) return;
     if (this.model !== model) return;
     this.#busy(account.id, true);
     this.failure = null;
     try {
-      await model.vault?.endpoints?.({
-        ...(old ? { remove: { mcp: [{ server, url: old }] } } : {}),
-        add: { mcp: [{ server, url }] },
-      });
-      register(server, url);
+      await bind(model.vault, serverOf(account), url);
     } catch (error) {
       if (this.model === model) this.failure = { id: account.id, message: failureText(error) };
       return;
