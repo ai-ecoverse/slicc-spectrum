@@ -55,6 +55,34 @@ async function visit(page, params) {
 const stored = (page) =>
   page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}'), registrations);
 
+const full =
+  'This browser’s storage is full, so SLICC couldn’t remember this server’s address. Free some space and try again.';
+
+const refuse = (page) =>
+  page.evaluate((key) => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key)
+        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      return set.call(this, name, value);
+    };
+    return true;
+  }, registrations);
+
+const bound = (page, server, before = []) =>
+  page.evaluate(
+    ([server, before]) => {
+      const urls = new Set(before);
+      for (const change of window.model.vault.endpointChanges) {
+        for (const entry of change.remove?.mcp ?? [])
+          if (entry.server === server) urls.delete(entry.url);
+        for (const entry of change.add?.mcp ?? []) if (entry.server === server) urls.add(entry.url);
+      }
+      return [...urls];
+    },
+    [server, before]
+  );
+
 async function click(page, selector) {
   await page.until((selector) => {
     const target = window.settingsPart(selector);
@@ -308,5 +336,81 @@ test('without endpoints on the vault, an MCP token saves without a confirm', asy
   await typeToken(page);
   await page.until(() => window.account('mcp:tickets').status === 'connected');
   assert.deepEqual(await page.evaluate(() => window.order), ['put', 'connect']);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a token saved while localStorage refuses the registration leaves no URL in the vault and says why', async (t) => {
+  const page = await open(t);
+  await refuse(page);
+  await typeToken(page);
+  await confirmShown(page);
+  await answer(page, true);
+  await page.until(
+    (text) =>
+      window.settingsPart('form.key[data-id="mcp:tickets"] #key-problem')?.textContent.trim() ===
+      text,
+    full
+  );
+  assert.deepEqual(await bound(page, 'tickets'), []);
+  assert.ok(!(await page.evaluate(() => window.order)).includes('connect'));
+  assert.notEqual(await page.evaluate(() => window.account('mcp:tickets').status), 'connected');
+  assert.deepEqual(await stored(page), {});
+  assert.deepEqual(page.errors, []);
+});
+
+test('a refused registration for a moved server keeps the vault on the URL the page remembers', async (t) => {
+  const page = await open(t);
+  const old = 'https://old.tickets.example/mcp';
+  await page.evaluate(
+    ([key, old]) => {
+      localStorage.setItem(key, JSON.stringify({ tickets: old }));
+      return true;
+    },
+    [registrations, old]
+  );
+  await visit(page, {});
+  await refuse(page);
+  await typeToken(page);
+  await confirmShown(page);
+  await answer(page, true);
+  await page.until(
+    (text) =>
+      window.settingsPart('form.key[data-id="mcp:tickets"] #key-problem')?.textContent.trim() ===
+      text,
+    full
+  );
+  assert.deepEqual(await bound(page, 'tickets', [old]), [old]);
+  assert.deepEqual(await stored(page), { tickets: old });
+  assert.deepEqual(page.errors, []);
+});
+
+test('Reconnect while localStorage refuses the registration takes the new URL back and says why in the row', async (t) => {
+  const page = await open(t, { mcp: 'moved' });
+  await refuse(page);
+  await click(page, '.account[data-id="mcp:docs"] [data-action=reconnect-mcp]');
+  await confirmShown(page);
+  await answer(page, true);
+  await page.until(
+    (text) =>
+      window.settingsPart('.account[data-id="mcp:docs"] ~ .failure')?.textContent.trim() === text,
+    full
+  );
+  assert.deepEqual(await bound(page, 'docs'), []);
+  assert.deepEqual(await stored(page), {});
+  assert.deepEqual(page.errors, []);
+});
+
+test('Disconnect while localStorage refuses the write still takes the URL back, with no failure', async (t) => {
+  const page = await open(t);
+  await refuse(page);
+  await click(page, '.account[data-id="mcp:docs"] [data-action=disconnect]');
+  await page.until(() => !!window.dialog());
+  await answer(page, true);
+  await page.until(() => window.account('mcp:docs').status === 'disconnected');
+  await page.until(() => window.model.vault.endpointChanges.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.model.vault.endpointChanges), [
+    { remove: { mcp: [{ server: 'docs', url: docs }] } },
+  ]);
+  assert.equal(await page.evaluate(() => !!window.settingsPart('.failure[role=alert]')), false);
   assert.deepEqual(page.errors, []);
 });
