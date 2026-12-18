@@ -1800,11 +1800,11 @@ test('the browser lists its tabs with thumbnails, focuses one, and follows agent
     ),
     'tab-docs'
   );
-  assert.doesNotMatch(await page.evaluate(() => window.focused()), /sp-textfield/);
+  assert.doesNotMatch(await page.evaluate(() => window.focused()), /swc-text-field/);
   await page.evaluate(() =>
-    window.$('slicc-app', 'slicc-dock', 'slicc-browser', 'sp-textfield').focus()
+    window.$('slicc-app', 'slicc-dock', 'slicc-browser', 'swc-text-field').focus()
   );
-  await page.until(() => /slicc-browser > sp-textfield/.test(window.focused()));
+  await page.until(() => /slicc-browser > swc-text-field/.test(window.focused()));
   await page.insert('example.com/status');
   await page.press('Enter');
   await page.until(() =>
@@ -1827,7 +1827,7 @@ test('the browser lists its tabs with thumbnails, focuses one, and follows agent
   );
   assert.equal(
     await page.evaluate(
-      () => window.$('slicc-app', 'slicc-dock', 'slicc-browser', 'sp-textfield').value
+      () => window.$('slicc-app', 'slicc-dock', 'slicc-browser', 'swc-text-field').value
     ),
     ''
   );
@@ -2239,14 +2239,14 @@ test('settings change the theme and the composer, and connect accounts', async (
   await page.until(() => window.model.settings.get().showThinking === false);
 
   await page.evaluate(() => window.settingsPart('.account[data-id=openai] swc-button').click());
-  await page.until(() => !!window.settingsPart('form.key[data-id=openai] sp-textfield'));
-  await page.until(() => /sp-textfield/i.test(window.focused()));
+  await page.until(() => !!window.settingsPart('form.key[data-id=openai] swc-text-field'));
+  await page.until(() => /swc-text-field/i.test(window.focused()));
   await page.evaluate(() => {
-    window.settingsPart('form.key[data-id=openai] sp-textfield').value = 'dummy-key-0000';
+    window.settingsPart('form.key[data-id=openai] swc-text-field').value = 'dummy-key-0000';
   });
   await shot(page, 'settings-api-key');
   const masked = await page.evaluate(() => {
-    const field = window.settingsPart('form.key[data-id=openai] sp-textfield');
+    const field = window.settingsPart('form.key[data-id=openai] swc-text-field');
     return field.shadowRoot.querySelector('input').type;
   });
   assert.equal(masked, 'password');
@@ -2272,9 +2272,9 @@ test('settings change the theme and the composer, and connect accounts', async (
     window.settingsPart('.account[data-id=openai]').textContent.includes('Not connected')
   );
   await page.evaluate(() => window.settingsPart('.account[data-id=openai] swc-button').click());
-  await page.until(() => !!window.settingsPart('form.key[data-id=openai] sp-textfield'));
+  await page.until(() => !!window.settingsPart('form.key[data-id=openai] swc-text-field'));
   await page.evaluate(() => {
-    const field = window.settingsPart('form.key[data-id=openai] sp-textfield');
+    const field = window.settingsPart('form.key[data-id=openai] swc-text-field');
     field.value = 'dummy-key-0001';
     field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   });
@@ -7890,13 +7890,13 @@ test('Tailscale signs in with an auth key, picks an exit node and signs out', as
       !!window
         .$('slicc-app', 'slicc-dock')
         .content('network')
-        ?.shadowRoot?.querySelector('[data-form=auth-key] sp-textfield')
+        ?.shadowRoot?.querySelector('[data-form=auth-key] swc-text-field')
   );
   assert.deepEqual(
     await page.evaluate(() => {
       const shadow = window.$('slicc-app', 'slicc-dock').content('network').shadowRoot;
       const input = shadow
-        .querySelector('[data-form=auth-key] sp-textfield')
+        .querySelector('[data-form=auth-key] swc-text-field')
         .shadowRoot.querySelector('input');
       return [
         input.type,
@@ -7909,7 +7909,7 @@ test('Tailscale signs in with an auth key, picks an exit node and signs out', as
   await shot(page, 'tailnet-sign-in');
   await page.evaluate(() => {
     const shadow = window.$('slicc-app', 'slicc-dock').content('network').shadowRoot;
-    shadow.querySelector('[data-form=auth-key] sp-textfield').value = 'tskey-auth-k1';
+    shadow.querySelector('[data-form=auth-key] swc-text-field').value = 'tskey-auth-k1';
     shadow.querySelector('[data-action=submit-auth-key]').click();
   });
   await page.until(
@@ -8288,7 +8288,7 @@ test('guests: invite, copy the one-time link, revoke through a negative confirm'
   await page.evaluate(() => window.netPanel().querySelector('[data-action=invite-guest]').click());
   await page.until(() => !!window.invite('dialog[open]'));
   await page.evaluate(() => window.invite('[data-action=create-guest-link]').click());
-  await page.until(() => !!window.invite('#guest-name[invalid]'));
+  await page.until(() => !!window.invite('#guest-name[field-status=invalid]'));
   await page.until(
     () =>
       window.invite('#guest-name') ===

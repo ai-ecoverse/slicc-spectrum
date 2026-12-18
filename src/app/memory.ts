@@ -1,5 +1,6 @@
 import '@adobe/spectrum-wc/components/action-button/swc-action-button.js';
 import '@adobe/spectrum-wc/components/button/swc-button.js';
+import '@adobe/spectrum-wc/components/text-field/swc-text-field.js';
 import '@adobe/spectrum-wc/components/tooltip/swc-tooltip.js';
 import '@adobe/spectrum-wc-icons/swc-icon-briefcase.js';
 import '@adobe/spectrum-wc-icons/swc-icon-comment.js';
@@ -364,8 +365,12 @@ export class SliccMemory extends ModelElement {
         gap: var(--swc-spacing-100);
         padding: var(--swc-spacing-100);
       }
+      .editor swc-text-field,
       .editor sp-textfield {
         width: 100%;
+      }
+      swc-text-field {
+        --swc-field-input-max-inline-size: 100%;
       }
       .editor .actions {
         padding: 0;
@@ -406,8 +411,8 @@ export class SliccMemory extends ModelElement {
 
   #form(memory: Partial<Memory>): TemplateResult {
     return html`<div class="editor">
-      <sp-textfield size="s" name="title" placeholder="Title" label="Title" .value=${memory.title ?? ''}></sp-textfield>
-      <sp-textfield size="s" name="section" placeholder="Section" label="Section" .value=${memory.section ?? ''}></sp-textfield>
+      <swc-text-field size="s" name="title" placeholder="Title" accessible-label="Title" .value=${memory.title ?? ''}></swc-text-field>
+      <swc-text-field size="s" name="section" placeholder="Section" accessible-label="Section" .value=${memory.section ?? ''}></swc-text-field>
       <sp-picker size="s" name="tag" label="Tag" value=${memory.tag ?? 'none'}>
         <sp-menu-item value="none">No tag</sp-menu-item>
         <sp-menu-item value="user">User</sp-menu-item>

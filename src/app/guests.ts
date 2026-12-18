@@ -1,5 +1,6 @@
 import '@adobe/spectrum-wc/components/action-button/swc-action-button.js';
 import '@adobe/spectrum-wc/components/button/swc-button.js';
+import '@adobe/spectrum-wc/components/text-field/swc-text-field.js';
 import '@adobe/spectrum-wc-icons/swc-icon-alert-triangle.js';
 import '@adobe/spectrum-wc-icons/swc-icon-copy.js';
 import '@spectrum-web-components/alert-dialog/sp-alert-dialog.js';
@@ -7,11 +8,10 @@ import '@spectrum-web-components/field-label/sp-field-label.js';
 import '@spectrum-web-components/help-text/sp-help-text.js';
 import '@spectrum-web-components/menu/sp-menu-item.js';
 import '@spectrum-web-components/picker/sp-picker.js';
-import '@spectrum-web-components/textfield/sp-textfield.js';
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
 import type { Agent, GuestGate, GuestPort, GuestSeat } from '../model/types.ts';
-import { dialogStyles, focused, themeOf } from './confirm.ts';
+import { dialogStyles, focused, focusField, themeOf } from './confirm.ts';
 import { failure } from './files.ts';
 
 const hour = 3_600_000;
@@ -197,10 +197,13 @@ export class SliccGuestInvite extends LitElement {
         min-width: 0;
       }
       .fields sp-field-label,
-      .fields sp-textfield,
-      .link sp-textfield {
+      .fields swc-text-field,
+      .link swc-text-field {
         margin: 0;
         inline-size: 100%;
+      }
+      swc-text-field {
+        --swc-field-input-max-inline-size: 100%;
       }
       sp-picker {
         inline-size: 100%;
@@ -212,7 +215,7 @@ export class SliccGuestInvite extends LitElement {
         gap: var(--swc-spacing-100);
         padding: var(--swc-spacing-75);
       }
-      .link sp-textfield {
+      .link swc-text-field {
         flex: 1 1 200px;
         inline-size: auto;
       }
@@ -380,11 +383,11 @@ export class SliccGuestInvite extends LitElement {
           </sp-picker>
         </div>
         <div class="field">
-          <sp-field-label for="guest-name" size="m">Name</sp-field-label>
-          <sp-textfield id="guest-name" size="m" data-action="guest-name" autocomplete="off" .value=${live(this.label)} ?invalid=${Boolean(this.problem)} ?readonly=${this.pending} @input=${this.#input} @keydown=${this.#key}>
-            <sp-help-text slot="help-text">Shown to you and in the cone, never set by the guest.</sp-help-text>
-            ${this.problem ? html`<sp-help-text slot="negative-help-text" icon>${this.problem}</sp-help-text>` : nothing}
-          </sp-textfield>
+          <sp-field-label id="guest-name-label" size="m" @click=${focusField}>Name</sp-field-label>
+          <swc-text-field id="guest-name" size="m" data-action="guest-name" autocomplete="off" accessible-labelledby="guest-name-label" .value=${live(this.label)} field-status=${this.pending ? 'readonly' : this.problem ? 'invalid' : nothing} @input=${this.#input} @keydown=${this.#key}>
+            <span slot="description">Shown to you and in the cone, never set by the guest.</span>
+            ${this.problem ? html`<span slot="error-text">${this.problem}</span>` : nothing}
+          </swc-text-field>
         </div>
         <div class="field">
           <sp-field-label for="guest-expiry" size="m">Link expires</sp-field-label>
@@ -408,7 +411,7 @@ export class SliccGuestInvite extends LitElement {
     const label = this.#seat?.label ?? '';
     return html`<h2 id="title" slot="heading">Link for ${label}</h2>
       <div class="link" data-guest-link>
-        <sp-textfield size="m" readonly label="Guest link" aria-label="Guest link" data-copy="guest-url" .value=${this.url}></sp-textfield>
+        <swc-text-field size="m" field-status="readonly" accessible-label="Guest link" data-copy="guest-url" .value=${this.url}></swc-text-field>
         <swc-action-button size="m" data-action="copy-guest-url" accessible-label=${this.copied ? 'Copied' : 'Copy guest link'} @click=${() => this.copy()}>
           <swc-icon-copy slot="icon"></swc-icon-copy>${this.copied ? 'Copied' : 'Copy'}
         </swc-action-button>

@@ -1072,7 +1072,7 @@ test('New cone opens a name dialog: empty disables Create, Escape cancels, a rej
 
   await page.evaluate(() => window.pick('slicc:new-cone'));
   await page.until(() => window.promptRoot()?.querySelector('dialog')?.open);
-  await page.until(() => /slicc-prompt > sp-textfield > input$/.test(window.focused()));
+  await page.until(() => /slicc-prompt > swc-text-field > input$/.test(window.focused()));
   assert.deepEqual(
     await page.evaluate(() => {
       const root = window.promptRoot();
@@ -1098,24 +1098,24 @@ test('New cone opens a name dialog: empty disables Create, Escape cancels, a rej
   assert.equal(await page.evaluate(() => window.model.agent.list().length), before);
 
   await page.evaluate(() => window.pick('slicc:new-cone'));
-  await page.until(() => /slicc-prompt > sp-textfield > input$/.test(window.focused()));
+  await page.until(() => /slicc-prompt > swc-text-field > input$/.test(window.focused()));
   await page.type('harbor');
   assert.equal(
     await page.evaluate(() => window.promptRoot().querySelector('[data-action]').disabled),
     false
   );
   await page.press('Enter');
-  await page.until(() => Boolean(window.promptRoot()?.querySelector('sp-help-text')));
+  await page.until(() => Boolean(window.promptRoot()?.querySelector('#field [slot=error-text]')));
   assert.deepEqual(
     await page.evaluate(() => {
       const root = window.promptRoot();
       return [
-        root.querySelector('sp-help-text').textContent.trim(),
-        root.querySelector('sp-textfield').invalid,
+        root.querySelector('#field [slot=error-text]').textContent.trim(),
+        root.querySelector('swc-text-field').getAttribute('field-status'),
         root.querySelector('dialog').open,
       ];
     }),
-    ['A cone named harbor already exists', true, true]
+    ['A cone named harbor already exists', 'invalid', true]
   );
   for (let i = 0; i < 6; i++) await page.press('Backspace');
   await page.type('scratchpad');
@@ -1142,7 +1142,7 @@ test('New cone in the Agents panel creates a cone and selects it', async (t) => 
   await page.evaluate(() =>
     window.agents().shadowRoot.querySelector('[data-action=new-cone]').click()
   );
-  await page.until(() => /slicc-prompt > sp-textfield > input$/.test(window.focused()));
+  await page.until(() => /slicc-prompt > swc-text-field > input$/.test(window.focused()));
   await page.type('scratchpad');
   await page.press('Enter');
   await page.until(() => !window.$('slicc-app', 'slicc-prompt'));

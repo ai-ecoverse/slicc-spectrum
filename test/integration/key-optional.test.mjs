@@ -1013,9 +1013,9 @@ test('on a vault that can’t store keys, a typed key never reaches connect', as
   await click(page, '[data-action=add-provider]');
   await page.until(() => window.settingsPart('dialog.picker')?.open);
   await click(page, '.option[data-provider="groq"]');
-  await page.until(() => !!window.settingsPart('dialog.picker sp-textfield'));
+  await page.until(() => !!window.settingsPart('dialog.picker swc-text-field'));
   await page.evaluate(() => {
-    window.settingsPart('dialog.picker sp-textfield').focus();
+    window.settingsPart('dialog.picker swc-text-field').focus();
     return true;
   });
   await page.type('gsk-0123456789');

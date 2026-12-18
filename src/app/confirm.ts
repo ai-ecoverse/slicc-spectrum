@@ -1,8 +1,7 @@
 import '@adobe/spectrum-wc/components/button/swc-button.js';
+import '@adobe/spectrum-wc/components/text-field/swc-text-field.js';
 import '@spectrum-web-components/alert-dialog/sp-alert-dialog.js';
 import '@spectrum-web-components/field-label/sp-field-label.js';
-import '@spectrum-web-components/help-text/sp-help-text.js';
-import '@spectrum-web-components/textfield/sp-textfield.js';
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
 
 export type ConfirmVariant = 'destructive' | 'confirmation';
@@ -29,6 +28,12 @@ export function focused(): HTMLElement | null {
   let active = document.activeElement as HTMLElement | null;
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement as HTMLElement;
   return active;
+}
+
+export function focusField(event: Event): void {
+  (event.currentTarget as Element).parentElement
+    ?.querySelector<HTMLElement>('swc-text-field')
+    ?.focus();
 }
 
 export function themeOf(node: Node | null): Element {
@@ -97,10 +102,11 @@ const alertStyles = css`
     margin: 0;
   }
   sp-field-label,
-  sp-textfield {
+  swc-text-field {
     margin-inline: var(--swc-spacing-75);
   }
-  sp-textfield {
+  swc-text-field {
+    --swc-field-input-max-inline-size: 100%;
     inline-size: calc(100% - 2 * var(--swc-spacing-75));
     margin-block-end: var(--swc-spacing-75);
   }
@@ -227,7 +233,7 @@ export class SliccPrompt extends LitElement {
   }
 
   get #field(): LitElement {
-    return this.renderRoot.querySelector('sp-textfield') as LitElement;
+    return this.renderRoot.querySelector('swc-text-field') as LitElement;
   }
 
   protected async firstUpdated(): Promise<void> {
@@ -284,16 +290,16 @@ export class SliccPrompt extends LitElement {
     return html`<dialog aria-labelledby="title" @cancel=${this.#cancel} @close=${this.#closed}>
       <sp-alert-dialog>
         <h2 id="title" slot="heading">${this.heading}</h2>
-        <sp-field-label for="field" size="m">${this.label}</sp-field-label>
-        <sp-textfield
+        <sp-field-label id="field-label" size="m" @click=${focusField}>${this.label}</sp-field-label>
+        <swc-text-field
           id="field"
           size="m"
+          accessible-labelledby="field-label"
           .value=${this.value}
-          ?invalid=${Boolean(this.error)}
-          ?readonly=${this.pending}
+          field-status=${this.pending ? 'readonly' : this.error ? 'invalid' : nothing}
           @input=${this.#input}
           @keydown=${this.#key}
-          >${this.error ? html`<sp-help-text slot="negative-help-text" icon>${this.error}</sp-help-text>` : nothing}</sp-textfield
+          >${this.error ? html`<span slot="error-text">${this.error}</span>` : nothing}</swc-text-field
         >
         <swc-button slot="button" variant="secondary" fill-style="outline" data-cancel ?disabled=${this.pending} @click=${() => this.#dialog.close()}>Cancel</swc-button>
         <swc-button

@@ -25,7 +25,7 @@ async function open(t, accounts) {
   await page.evaluate(() =>
     window.settingsPart('.account[data-id=amazon-bedrock] swc-button[data-action=connect]').click()
   );
-  await page.until(() => !!window.settingsPart('form.key[data-id=amazon-bedrock] sp-textfield'));
+  await page.until(() => !!window.settingsPart('form.key[data-id=amazon-bedrock] swc-text-field'));
   await page.evaluate(() => {
     window.bedrock = (selector) =>
       window.settingsPart(`form.key[data-id=amazon-bedrock] ${selector}`);
@@ -50,7 +50,7 @@ async function click(page, selector) {
 
 async function save(page) {
   await page.evaluate(() => {
-    window.bedrock('sp-textfield').value = 'dummy-key-0000';
+    window.bedrock('swc-text-field').value = 'dummy-key-0000';
     window.bedrock('swc-button[data-action=save]').click();
     return true;
   });
@@ -69,7 +69,7 @@ test('a field with options is a Spectrum picker preselected by its value, and th
   assert.deepEqual(
     await page.evaluate(() => {
       const picker = window.bedrock('sp-picker[data-account-field=region]');
-      const key = window.bedrock('sp-textfield');
+      const key = window.bedrock('swc-text-field');
       return {
         native: !!window.bedrock('input[data-account-field], select'),
         labels: [...window.bedrock('').querySelectorAll('.field > sp-field-label')].map((label) =>

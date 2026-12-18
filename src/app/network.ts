@@ -3,6 +3,7 @@ import '@adobe/spectrum-wc/components/badge/swc-badge.js';
 import '@adobe/spectrum-wc/components/button/swc-button.js';
 import '@adobe/spectrum-wc/components/progress-circle/swc-progress-circle.js';
 import '@adobe/spectrum-wc/components/status-light/swc-status-light.js';
+import '@adobe/spectrum-wc/components/text-field/swc-text-field.js';
 import '@adobe/spectrum-wc/components/tooltip/swc-tooltip.js';
 import '@adobe/spectrum-wc-icons/swc-icon-alert-triangle.js';
 import '@adobe/spectrum-wc-icons/swc-icon-cloud.js';
@@ -15,8 +16,6 @@ import '@adobe/spectrum-wc-icons/swc-icon-visibility.js';
 import '@adobe/spectrum-wc-icons/swc-icon-visibility-off.js';
 import link from '@adobe/spectrum-wc/link.css';
 import '@spectrum-web-components/field-label/sp-field-label.js';
-import '@spectrum-web-components/help-text/sp-help-text.js';
-import '@spectrum-web-components/textfield/sp-textfield.js';
 import { css, html, nothing, type PropertyValues, type TemplateResult, unsafeCSS } from 'lit';
 import { live } from 'lit/directives/live.js';
 import type {
@@ -44,7 +43,7 @@ import type {
   TrayPort,
 } from '../model/types.ts';
 import { ModelElement } from './base.ts';
-import { type ConfirmOptions, confirm } from './confirm.ts';
+import { type ConfirmOptions, confirm, focusField } from './confirm.ts';
 import { chevron, disclosureStyles } from './disclosure.ts';
 import { failure } from './files.ts';
 import { ago } from './freezer.ts';
@@ -787,7 +786,8 @@ export class SliccNetwork extends ModelElement {
         align-items: center;
         gap: var(--swc-spacing-100);
       }
-      .key sp-textfield {
+      .key swc-text-field {
+        --swc-field-input-max-inline-size: 100%;
         flex: 1 1 200px;
       }
       .exit {
@@ -837,7 +837,8 @@ export class SliccNetwork extends ModelElement {
       .pair-field sp-field-label {
         flex-basis: 100%;
       }
-      .pair-field sp-textfield {
+      .pair-field swc-text-field {
+        --swc-field-input-max-inline-size: 100%;
         flex: 1 1 200px;
         min-width: 0;
       }
@@ -1114,9 +1115,9 @@ export class SliccNetwork extends ModelElement {
           </div>`;
       default:
         return html`<p>Run <code>slicc pair</code> on this computer and paste the link it prints.</p>
-          <form class="pair-field" data-form="pair" @submit=${(event: Event) => this.#submitPair(event, port)}>
-            <sp-field-label for="pair-url" size="m">Pairing link</sp-field-label>
-            <sp-textfield id="pair-url" size="m" type="url" autocomplete="off" placeholder=${`${location.origin}/#slicc-pair=…`} ?invalid=${!!this.pairError} @input=${(event: Event) => this.#pairInput(event)} @keydown=${(event: KeyboardEvent) => this.#enterKey(event)}>${this.pairError ? html`<sp-help-text slot="negative-help-text" icon data-error="pairing">${this.pairError}</sp-help-text>` : nothing}</sp-textfield>
+          <form class="pair-field" data-form="pair" novalidate @submit=${(event: Event) => this.#submitPair(event, port)}>
+            <sp-field-label id="pair-label" size="m" @click=${focusField}>Pairing link</sp-field-label>
+            <swc-text-field id="pair-url" size="m" type="url" autocomplete="off" accessible-labelledby="pair-label" placeholder=${`${location.origin}/#slicc-pair=…`} field-status=${this.pairError ? 'invalid' : nothing} @input=${(event: Event) => this.#pairInput(event)} @keydown=${(event: KeyboardEvent) => this.#enterKey(event)}>${this.pairError ? html`<span slot="error-text" data-error="pairing">${this.pairError}</span>` : nothing}</swc-text-field>
             <swc-button size="m" variant="accent" data-action="pair" ?pending=${this.pairBusy === 'pair'} ?disabled=${!this.pairFilled || !port.pairComputer} @click=${(event: Event) => this.#sendKey(event)}>Link</swc-button>
           </form>`;
     }
@@ -1165,7 +1166,7 @@ export class SliccNetwork extends ModelElement {
     event.preventDefault();
     if (this.busy) return;
     const field = (event.currentTarget as HTMLElement).querySelector(
-      'sp-textfield'
+      'swc-text-field'
     ) as HTMLElement & { value: string };
     const key = field.value.trim();
     field.value = '';
@@ -1177,7 +1178,9 @@ export class SliccNetwork extends ModelElement {
   }
 
   #enterKey(event: KeyboardEvent): void {
-    if (event.key === 'Enter') this.#sendKey(event);
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    this.#sendKey(event);
   }
 
   async #signOut(port: NetworkPort): Promise<void> {
@@ -1241,7 +1244,7 @@ export class SliccNetwork extends ModelElement {
         port.submitAuthKey
           ? html`<p class="muted" id="tailnet-key">Or paste an auth key:</p>
             <form class="key" data-form="auth-key" @submit=${(event: Event) => this.#submitKey(event, port)}>
-              <sp-textfield size="m" type="password" autocomplete="off" label="Tailscale auth key" aria-labelledby="tailnet-key" placeholder="tskey-…" @keydown=${(event: KeyboardEvent) => this.#enterKey(event)}></sp-textfield>
+              <swc-text-field size="m" type="password" autocomplete="off" accessible-label="Tailscale auth key" placeholder="tskey-…" @keydown=${(event: KeyboardEvent) => this.#enterKey(event)}></swc-text-field>
               <swc-button size="m" variant="secondary" data-action="submit-auth-key" ?pending=${this.busy === 'key'} ?disabled=${this.#waiting('key')} @click=${(event: Event) => this.#sendKey(event)}>Connect</swc-button>
             </form>`
           : nothing
