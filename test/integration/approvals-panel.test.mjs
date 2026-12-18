@@ -804,3 +804,124 @@ test('a deny in flight does not cancel a replacement secret ask', async (t) => {
   });
   assert.deepEqual(page.errors, []);
 });
+
+async function holding(page, scenario) {
+  await page.evaluate(async (scenario) => {
+    const { DummyApprovals } = await import('/dist/slicc-dummy.js');
+    window.held = [];
+    const port = new DummyApprovals(scenario, {
+      delay: 0,
+      sleep: () => new Promise((resolve) => window.held.push(resolve)),
+    });
+    const decide = port.decide;
+    window.calls = [];
+    port.decide = (id, decision) => {
+      window.calls.push([id, decision]);
+      return decide(id, decision);
+    };
+    window.port = port;
+    window.release = () => {
+      window.held.shift()();
+      return true;
+    };
+    window.shown = () => {
+      const root = window.$('slicc-app', 'slicc-approvals').shadowRoot;
+      const dialog = root.querySelector('dialog');
+      return {
+        approval: dialog?.dataset.approval,
+        title: dialog?.querySelector('#title').textContent.trim(),
+        command: dialog?.querySelector('[data-command]')?.textContent.trim() ?? null,
+        error: dialog?.querySelector('[data-error]')?.textContent.trim() ?? null,
+        focused: root.activeElement?.dataset.action ?? null,
+        actions: [...(dialog?.querySelectorAll('[slot=button][data-action]') ?? [])].map(
+          (button) => [
+            button.dataset.action,
+            button.textContent.trim(),
+            button.hasAttribute('pending'),
+          ]
+        ),
+      };
+    };
+    window.app.model = { ...window.model, approvals: port };
+    return true;
+  }, scenario);
+}
+
+async function raisedWhileHeld(page, id, patch) {
+  await page.until((id) => window.dialog()?.dataset.approval === id, id);
+  await clickApproval(page, 'once');
+  await page.until(() => window.held.length === 1);
+  await page.evaluate((patch) => {
+    const [shown] = window.port.list();
+    window.port.raise({ ...shown, ...patch, createdAt: shown.createdAt + 1 });
+    return true;
+  }, patch);
+  await page.evaluate(() => window.release());
+  await page.until(() => window.shown().focused === 'deny');
+}
+
+test('a request raised again while its old answer is held shows as a new request and takes its own answer', async (t) => {
+  const page = await open(chrome, t, 'none');
+  await holding(page, 'click');
+  await raisedWhileHeld(page, 'click-share', {
+    title: 'Share this window?',
+    action: 'Choose a window',
+  });
+  assert.deepEqual(await page.evaluate(() => window.shown()), {
+    approval: 'click-share',
+    title: 'Share this window?',
+    command: null,
+    error: null,
+    focused: 'deny',
+    actions: [
+      ['deny', 'Cancel', false],
+      ['once', 'Choose a window', false],
+    ],
+  });
+  await clickApproval(page, 'once');
+  await page.until(() => window.held.length === 1);
+  await page.evaluate(() => window.release());
+  await page.until(() => !window.dialog());
+  assert.deepEqual(
+    await page.evaluate(() => [window.calls, window.port.decisions, window.port.list()]),
+    [
+      [
+        ['click-share', 'once'],
+        ['click-share', 'once'],
+      ],
+      [['click-share', 'once']],
+      [],
+    ]
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('a request raised again while its old answer fails shows as a new request, not the old failure', async (t) => {
+  const page = await open(chrome, t, 'none');
+  await holding(page, 'fail');
+  await raisedWhileHeld(page, 'sudo-jq', { command: 'apt install ripgrep' });
+  assert.deepEqual(await page.evaluate(() => window.shown()), {
+    approval: 'sudo-jq',
+    title: 'Allow sudo?',
+    command: 'sudo apt install ripgrep',
+    error: null,
+    focused: 'deny',
+    actions: [
+      ['deny', 'Deny', false],
+      ['always', 'Always allow', false],
+      ['once', 'Allow once', false],
+    ],
+  });
+  await clickApproval(page, 'once');
+  await page.until(() => window.held.length === 1);
+  await page.evaluate(() => window.release());
+  await page.until(() => window.shown().error !== null);
+  assert.deepEqual(await page.evaluate(() => [window.shown().error, window.calls]), [
+    'The command stopped waiting for an answer. Run it again.',
+    [
+      ['sudo-jq', 'once'],
+      ['sudo-jq', 'once'],
+    ],
+  ]);
+  assert.deepEqual(page.errors, []);
+});

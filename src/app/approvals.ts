@@ -984,6 +984,7 @@ export class SliccApprovals extends ModelElement {
     this.busy = decision;
     this.failure = null;
     this.#pending.add(approval.id);
+    const key = this.#keys.get(approval.id);
     try {
       await port.decide(approval.id, decision);
       this.#done.add(approval.id);
@@ -994,6 +995,7 @@ export class SliccApprovals extends ModelElement {
       };
     } finally {
       this.#pending.delete(approval.id);
+      if (this.#keys.get(approval.id) !== key) this.#keys.delete(approval.id);
       this.busy = '';
     }
   }
@@ -1027,6 +1029,7 @@ export class SliccApprovals extends ModelElement {
       this.#ended.delete(id);
       this.#ends.forget(id);
       if (this.frameError?.id === id) this.frameError = null;
+      if (this.failure?.id === id) this.failure = null;
       if (this.#showing?.id === id && !this.gone) this.#showing = null;
     }
     this.#keys = keys;
