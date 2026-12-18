@@ -167,7 +167,7 @@ test('Enter in the search picks the first match, and Back returns to it', async 
 test('an API key provider takes its key, links to Get a key and is added', async (t) => {
   const page = await open(t);
   await choose(page, 'mistral');
-  await page.until(() => window.active()?.localName === 'sp-textfield');
+  await page.until(() => window.active()?.localName === 'swc-text-field');
   assert.deepEqual(
     await page.evaluate(() => {
       const link = window.settingsPart('dialog.picker [data-action=get-key]');
@@ -245,7 +245,7 @@ test('with the vault, the key goes to the provider’s vault name before connect
 test('a fields provider waits for its required fields, shows a rejection inline and keeps them', async (t) => {
   const page = await open(t);
   await choose(page, 'azure-openai');
-  await page.until(() => window.active()?.localName === 'sp-textfield');
+  await page.until(() => window.active()?.localName === 'swc-text-field');
   await page.type('az-key');
   await page.evaluate(() => {
     window.settingsPart('dialog.picker input[data-account-field=endpoint]').focus();
@@ -447,7 +447,7 @@ test('a provider added again after Remove binds its endpoint again', async (t) =
 test('while a picked provider connects, Accounts shows no second key form for it', async (t) => {
   const page = await open(t, { delay: '60' });
   await choose(page, 'groq');
-  await page.until(() => window.active()?.localName === 'sp-textfield');
+  await page.until(() => window.active()?.localName === 'swc-text-field');
   await page.type('gsk-0123456789');
   await page.press('Enter');
   await page.until(() => !!window.settingsPart('.account[data-id=groq]'));
@@ -495,7 +495,7 @@ test('when the vault refuses the endpoint, the field says why and connect never 
 test('a rejected key shows the reason inline in the picker', async (t) => {
   const page = await open(t);
   await choose(page, 'groq');
-  await page.until(() => window.active()?.localName === 'sp-textfield');
+  await page.until(() => window.active()?.localName === 'swc-text-field');
   await page.type('bad-key');
   await page.press('Enter');
   await page.until(
@@ -740,7 +740,7 @@ test('a blocked provider stays listed but can’t be picked, and Set up opens Re
 test('a provider that becomes blocked while its connect step is open disables Connect until the route is back', async (t) => {
   const page = await open(t);
   await choose(page, 'cloudflare');
-  await page.until(() => window.active()?.localName === 'sp-textfield');
+  await page.until(() => window.active()?.localName === 'swc-text-field');
   await page.type('cf-key');
   await page.evaluate(() => {
     const input = window.picker().querySelector('[data-account-field=account]');

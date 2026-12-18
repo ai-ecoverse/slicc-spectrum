@@ -3,6 +3,7 @@ import '@adobe/spectrum-wc/components/button/swc-button.js';
 import '@adobe/spectrum-wc/components/close-button/swc-close-button.js';
 import '@adobe/spectrum-wc/components/progress-circle/swc-progress-circle.js';
 import '@adobe/spectrum-wc/components/status-light/swc-status-light.js';
+import '@adobe/spectrum-wc/components/text-field/swc-text-field.js';
 import '@adobe/spectrum-wc/components/tooltip/swc-tooltip.js';
 import '@adobe/spectrum-wc-icons/swc-icon-add.js';
 import '@adobe/spectrum-wc-icons/swc-icon-alert-triangle.js';
@@ -44,7 +45,7 @@ import type {
 } from '../model/types.ts';
 import { isPolicyPaused, isVaultFailure, valueProblem } from '../model/values.ts';
 import { chatModels, speech, ThemedElement } from './base.ts';
-import { confirm, dialogFrame } from './confirm.ts';
+import { confirm, dialogFrame, focusField } from './confirm.ts';
 import { ModelFilter, modelFilterCss } from './model-picker.ts';
 import { forgetSwitch, modelSwitch, settleModels } from './models.ts';
 import { recordKind, recordName, serverOf, upper as upperName } from './records.ts';
@@ -446,7 +447,8 @@ export class SliccSettings extends ThemedElement {
         align-items: center;
         gap: var(--swc-spacing-100);
       }
-      .key sp-textfield {
+      .key swc-text-field {
+        --swc-field-input-max-inline-size: 100%;
         flex: 1 1 auto;
       }
       .key.stacked {
@@ -454,7 +456,7 @@ export class SliccSettings extends ThemedElement {
         gap: var(--swc-spacing-200);
         max-width: 420px;
       }
-      .key.stacked sp-textfield,
+      .key.stacked swc-text-field,
       .field sp-picker {
         width: 100%;
       }
@@ -694,7 +696,7 @@ export class SliccSettings extends ThemedElement {
       .step .key.stacked {
         max-width: none;
       }
-      .step sp-textfield {
+      .step swc-text-field {
         inline-size: 100%;
       }
       .step .buttons {
@@ -738,7 +740,7 @@ export class SliccSettings extends ThemedElement {
         .account .actions {
           grid-area: action;
         }
-        .key sp-textfield {
+        .key swc-text-field {
           flex-basis: 100%;
         }
       }
@@ -1402,7 +1404,7 @@ export class SliccSettings extends ThemedElement {
         .map((field) => field.name)
     );
     this.entering = account.id;
-    void this.updateComplete.then(() => this.focusOn('.key sp-textfield', '.key input'));
+    void this.updateComplete.then(() => this.focusOn('.key swc-text-field', '.key input'));
   }
 
   #submit(event: Event, account: Account): void {
@@ -1425,7 +1427,7 @@ export class SliccSettings extends ThemedElement {
       if (fields !== null && !this.pending.has(account.id)) void this.keep(account, value, fields);
       return;
     }
-    const field = form.querySelector('sp-textfield') as HTMLElement & {
+    const field = form.querySelector('swc-text-field') as HTMLElement & {
       value: string;
     };
     const secret = field.value.trim();
@@ -1530,7 +1532,9 @@ export class SliccSettings extends ThemedElement {
   }
 
   #enterKey(event: KeyboardEvent): void {
-    if (event.key === 'Enter') this.#send(event);
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    this.#send(event);
   }
 
   #cancel(): void {
@@ -1762,7 +1766,7 @@ export class SliccSettings extends ThemedElement {
     const busy = this.pending.has(account.id);
     const extra = account.fields?.length || account.keyUrl;
     return html`<form class=${extra ? 'key stacked' : 'key'} data-id=${account.id} @submit=${(event: Event) => this.#submit(event, account)} @keydown=${(event: KeyboardEvent) => this.#submitOnEnter(event)} @input=${(event: Event) => this.#fill(event)}>
-        ${extra ? html`<div class="field"><sp-field-label for="key-secret" size="m">${this.#secretLabel(account)}</sp-field-label>${this.#secret(account)}</div>` : this.#secret(account)}
+        ${extra ? html`<div class="field"><sp-field-label size="m" @click=${focusField}>${this.#secretLabel(account)}</sp-field-label>${this.#secret(account)}</div>` : this.#secret(account)}
         ${this.#getKey(account)}
         ${extra ? this.#extra(account) : nothing}
         ${extra ? html`<div class="buttons">${this.#buttons(account, busy)}</div>` : this.#buttons(account, busy)}
@@ -1775,15 +1779,15 @@ export class SliccSettings extends ThemedElement {
   }
 
   #secret(account: Account): TemplateResult {
-    return html`<sp-textfield
+    return html`<swc-text-field
           size="m"
           type="password"
           autocomplete="off"
           id="key-secret"
-          label=${this.#secretLabel(account)}
+          accessible-label=${this.#secretLabel(account)}
           placeholder=${`Paste the ${secretNames[account.secret ?? 'api-key']}`}
           @keydown=${(event: KeyboardEvent) => this.#enterKey(event)}
-        ></sp-textfield>`;
+        ></swc-text-field>`;
   }
 
   #buttons(account: Account, busy: boolean): TemplateResult {

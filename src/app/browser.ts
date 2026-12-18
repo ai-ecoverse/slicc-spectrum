@@ -5,6 +5,7 @@ import '@adobe/spectrum-wc/components/close-button/swc-close-button.js';
 import '@adobe/spectrum-wc/components/illustrated-message/swc-illustrated-message.js';
 import '@adobe/spectrum-wc/components/progress-circle/swc-progress-circle.js';
 import '@adobe/spectrum-wc/components/status-light/swc-status-light.js';
+import '@adobe/spectrum-wc/components/text-field/swc-text-field.js';
 import '@adobe/spectrum-wc-icons/swc-icon-alert-triangle.js';
 import '@adobe/spectrum-wc-icons/swc-icon-camera.js';
 import '@adobe/spectrum-wc-icons/swc-icon-chevron-down.js';
@@ -291,7 +292,8 @@ export class SliccBrowser extends ModelElement {
         border-bottom: var(--swc-border-width-100) solid var(--swc-gray-200);
         background: var(--swc-background-layer-1-color);
       }
-      sp-textfield {
+      swc-text-field {
+        --swc-field-input-max-inline-size: 100%;
         flex: 1;
         width: auto;
         min-width: 0;
@@ -1170,16 +1172,16 @@ export class SliccBrowser extends ModelElement {
   #overview(tabs: readonly BrowserTab[]): TemplateResult {
     const active = this.model?.browser.active() ?? null;
     return html`<form @submit=${this.#submit}>
-        <sp-textfield
+        <swc-text-field
           size="s"
-          label="Open URL"
+          accessible-label="Open URL"
           placeholder="Open a URL"
           .value=${this.address}
           @input=${(event: Event) => {
             this.address = (event.target as HTMLInputElement).value;
           }}
           @keydown=${this.#keydown}
-        ></sp-textfield>
+        ></swc-text-field>
         <swc-button size="s" variant="secondary" @click=${() => this.#open()}>Open</swc-button>
       </form>
       <div class="scroll">

@@ -225,7 +225,7 @@ test('a confirm that rejects after Cancel leaves no stale error under the field'
   assert.deepEqual(
     await page.evaluate(() => [
       window.net().querySelector('[data-error=pairing]'),
-      window.net().querySelector('#pair-url').invalid,
+      window.net().querySelector('#pair-url').hasAttribute('field-status'),
     ]),
     [null, false]
   );
