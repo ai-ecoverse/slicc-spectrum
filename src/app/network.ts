@@ -358,12 +358,7 @@ export function hasTray(links: NetworkLinks): boolean {
 }
 
 export type LinksSummary =
-  | 'permission'
-  | 'none'
-  | 'reconnecting'
-  | 'connecting'
-  | 'offline'
-  | 'linked';
+  'permission' | 'none' | 'reconnecting' | 'connecting' | 'offline' | 'linked';
 
 export function linksSummary(links: NetworkLinks): LinksSummary {
   if (links.permission) return 'permission';

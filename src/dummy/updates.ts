@@ -14,14 +14,7 @@ import type { Clock } from './clock.ts';
 
 export type UpdateScenario = 'current' | 'boot' | 'starting' | 'available' | 'restart' | 'failure';
 export type PackageScenario =
-  | 'mixed'
-  | 'empty'
-  | 'fail'
-  | 'user'
-  | 'elsewhere'
-  | 'npm'
-  | 'checking'
-  | 'offline';
+  'mixed' | 'empty' | 'fail' | 'user' | 'elsewhere' | 'npm' | 'checking' | 'offline';
 export type BetaScenario = 'offered' | 'installed' | 'blocked' | 'failed';
 export type PackageConfirm = (options: {
   title: string;
