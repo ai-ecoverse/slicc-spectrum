@@ -525,13 +525,7 @@ export interface Settings {
 export type AccountStatus = 'connected' | 'expired' | 'disconnected' | 'signing-in';
 
 export type McpState =
-  | 'connecting'
-  | 'connected'
-  | 'needs-secret'
-  | 'needs-auth'
-  | 'failed'
-  | 'disabled'
-  | 'refused';
+  'connecting' | 'connected' | 'needs-secret' | 'needs-auth' | 'failed' | 'disabled' | 'refused';
 
 export type McpRefusalCode =
   | 'bad-name'
@@ -791,13 +785,7 @@ export interface SprinkleEvents {
 }
 
 export type SprinkleMethod =
-  | 'readFile'
-  | 'exists'
-  | 'getState'
-  | 'setState'
-  | 'cgi'
-  | 'cgiRead'
-  | 'cgiClose';
+  'readFile' | 'exists' | 'getState' | 'setState' | 'cgi' | 'cgiRead' | 'cgiClose';
 
 export type SprinkleCgiHeaders = Array<[string, string]>;
 
@@ -851,20 +839,9 @@ export interface SprinklePort extends Subscribable<SprinkleEvents> {
 }
 
 export type TrayConnection =
-  | 'offline'
-  | 'connecting'
-  | 'live'
-  | 'stalled'
-  | 'reconnecting'
-  | 'error';
+  'offline' | 'connecting' | 'live' | 'stalled' | 'reconnecting' | 'error';
 export type FloatKind =
-  | 'npx'
-  | 'sliccstart'
-  | 'extension'
-  | 'standalone'
-  | 'cherry'
-  | 'electron'
-  | 'hosted';
+  'npx' | 'sliccstart' | 'extension' | 'standalone' | 'cherry' | 'electron' | 'hosted';
 export type TrayRole = 'none' | 'leader' | 'follower';
 
 export interface Follower {
@@ -916,12 +893,7 @@ export type UpdateState =
   | 'ready'
   | 'failed';
 export type UpdateAction =
-  | 'retry'
-  | 'restart-agent'
-  | 'reload'
-  | 'update-now'
-  | 'install-beta'
-  | 'back-to-certified';
+  'retry' | 'restart-agent' | 'reload' | 'update-now' | 'install-beta' | 'back-to-certified';
 
 export interface UpdateBeta {
   version: string;
@@ -1063,12 +1035,7 @@ export interface NetworkStatus {
 }
 
 export type LeaderState =
-  | 'connecting'
-  | 'reconnecting'
-  | 'connected'
-  | 'disconnected'
-  | 'failed'
-  | 'unlinked';
+  'connecting' | 'reconnecting' | 'connected' | 'disconnected' | 'failed' | 'unlinked';
 
 export interface Leader {
   id: string;
@@ -1155,9 +1122,7 @@ export interface NetworkLinks {
 }
 
 export type NetworkExit =
-  | null
-  | { kind: 'tailnet'; node: string | 'auto' }
-  | { kind: 'link'; id: string };
+  null | { kind: 'tailnet'; node: string | 'auto' } | { kind: 'link'; id: string };
 
 export type TailnetState = 'off' | 'loading' | 'needs-login' | 'starting' | 'running' | 'failed';
 
@@ -2108,12 +2073,7 @@ export interface GuestPort extends Subscribable<GuestEvents> {
 }
 
 export type SupportState =
-  | 'signed-out'
-  | 'signing-in'
-  | 'loading'
-  | 'ready'
-  | 'offline'
-  | 'not-enrolled';
+  'signed-out' | 'signing-in' | 'loading' | 'ready' | 'offline' | 'not-enrolled';
 
 export type SupportRequest = 'pending' | 'declined';
 
@@ -2193,14 +2153,7 @@ export interface SupportPort extends Subscribable<SupportEvents> {
 }
 
 export type PreviewKind =
-  | 'page'
-  | 'article'
-  | 'video'
-  | 'post'
-  | 'image'
-  | 'file'
-  | 'package'
-  | 'repository';
+  'page' | 'article' | 'video' | 'post' | 'image' | 'file' | 'package' | 'repository';
 
 export interface PreviewImage {
   src: string;

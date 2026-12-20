@@ -3,13 +3,7 @@ import type { TabsPort, TabsState } from '../model/types.ts';
 import type { Clock } from './clock.ts';
 
 export type TabsScenario =
-  | 'owner'
-  | 'follower'
-  | 'connecting'
-  | 'stalled'
-  | 'newer'
-  | 'older'
-  | 'alone';
+  'owner' | 'follower' | 'connecting' | 'stalled' | 'newer' | 'older' | 'alone';
 
 export function tabsFixtures(scenario: TabsScenario): TabsState {
   if (scenario === 'stalled') return { role: 'follower', stalled: true, skew: null };
