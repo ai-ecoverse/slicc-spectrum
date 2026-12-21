@@ -108,6 +108,7 @@ const causeTexts: Partial<Record<string, string>> = {
   'oauth-refresh-failed': "Couldn't refresh this sign-in",
   'config-entry':
     "This secret's [secrets] entry in /etc/fnox/config.toml needs its placeholder as its value",
+  'record-uid': 'This secret is bound to other users',
 };
 
 export function widening(change: Widening, devices: readonly LinkedDevice[]): string {
@@ -128,6 +129,7 @@ export function widening(change: Widening, devices: readonly LinkedDevice[]): st
 }
 
 export function failureText(error: unknown): string {
+  if (isVaultFailure(error) && error.cause === 'record-uid' && error.message) return error.message;
   const cause = isVaultFailure(error) && error.cause ? causeTexts[error.cause] : undefined;
   if (cause) return cause;
   const text = isVaultFailure(error) ? codeTexts[error.code] : undefined;

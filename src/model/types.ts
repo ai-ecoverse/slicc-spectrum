@@ -1533,6 +1533,8 @@ export type ErrorCause =
   | 'rule-domain'
   | 'rule-request'
   | 'rule-exit'
+  | 'rule-scheme'
+  | 'record-uid'
   | 'placeholder-repeated'
   | 'mcp-server'
   | 'exit-follows-redirects'
@@ -1579,6 +1581,7 @@ export interface Rule {
   header: string;
   methods: string[];
   paths: string[];
+  scheme?: 'bearer';
 }
 
 export interface RefusedRule {
@@ -1600,6 +1603,7 @@ export interface SecretView {
   url?: string;
   pinned?: true;
   settings?: Record<string, string>;
+  uids?: number[];
   domains: string[];
   rules: Rule[];
   exits?: ExitName[];
