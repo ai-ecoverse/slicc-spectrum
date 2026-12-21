@@ -10986,6 +10986,28 @@ test('a config-entry refusal names the [secrets] entry, not a locked vault', asy
   assert.deepEqual(page.errors, []);
 });
 
+test('a record-uid refusal says whom the secret is bound to, not a locked vault', async (t) => {
+  const page = await secretsPage(t, { vault: 'secrets' });
+  await page.evaluate(() => {
+    window.model.vault.fail('EACCES', 'tide_token is bound to uid 1000', 'record-uid');
+    return true;
+  });
+  await save(page, 'tide_token', sample);
+  assert.equal(await page.evaluate(said, '[data-error=form]'), 'tide_token is bound to uid 1000');
+  await clean(page);
+  await page.evaluate(() => {
+    window.model.vault.fail('EACCES', '', 'record-uid');
+    return true;
+  });
+  await save(page, 'tide_token', sample);
+  assert.equal(
+    await page.evaluate(said, '[data-error=form]'),
+    'This secret is bound to other users'
+  );
+  await clean(page);
+  assert.deepEqual(page.errors, []);
+});
+
 test('the secrets activity log lists uses and reveals, pages back and filters to reveals', async (t) => {
   const page = await secretsPage(t, { vault: 'secrets' });
   const seqs = () =>
