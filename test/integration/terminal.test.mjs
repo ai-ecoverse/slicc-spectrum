@@ -348,6 +348,74 @@ test('OSC 10 and 11 color queries are answered from the current theme, before la
   assert.deepEqual(page.errors, []);
 });
 
+test('terminal replies use only fixed formats', async (t) => {
+  const { page } = await mounted(t);
+  const marker = 'ZQXJKV';
+  const hex = (text) => Buffer.from(text).toString('hex');
+  const base64 = Buffer.from(marker).toString('base64');
+  const rows = [
+    ['window title', `\x1b]0;${marker}\x07\x1b[21t`],
+    ['icon title', `\x1b]1;${marker}\x07\x1b[20t`],
+    ['ENQ', `${marker}\x05`],
+    ['DECRQSS', '\x1bP$qm\x1b\\'],
+    ['DECRQSS, unknown setting', `\x1bP$q${marker}\x1b\\`],
+    ['XTGETTCAP', `\x1bP+q${hex('TN')};${hex(marker)}\x1b\\`],
+    ['XTVERSION', '\x1b[>q'],
+    ['OSC 4', `\x1b]4;1;${marker}\x07\x1b]4;1;?\x07`],
+    ['OSC 10', `\x1b]10;${marker}\x07\x1b]10;?\x07`],
+    ['OSC 11', `\x1b]11;${marker}\x07\x1b]11;?\x1b\\`],
+    ['OSC 12', `\x1b]12;${marker}\x07\x1b]12;?\x07`],
+    ['OSC 21', `\x1b]21;${marker}=?;foreground=?\x1b\\`],
+    ['OSC 52', `\x1b]52;c;${base64}\x07\x1b]52;c;?\x07`],
+    ['Kitty graphics', '\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\'],
+    ['Kitty graphics, unknown key', `\x1b_Gi=31,${marker}=1;${base64}\x1b\\`],
+    ['Kitty keyboard', '\x1b[>31u\x1b[?u'],
+    ['DECRQM', '\x1b[?1234$p'],
+    ['DECRQM, ANSI mode', '\x1b[4$p'],
+    ['cursor position', `${marker}\x1b[6n`],
+    ['primary device attributes', '\x1b[c'],
+    ['secondary device attributes', '\x1b[>c'],
+    ['tertiary device attributes', '\x1b[=c'],
+    ['window size', '\x1b[14t'],
+    ['cell size', '\x1b[16t'],
+    ['size in cells', '\x1b[18t'],
+  ];
+  const formats = [
+    /\x1b\[0n/,
+    /\x1b\[\d+;\d+R/,
+    /\x1b\[\?1;2c/,
+    /\x1b\[\?\d+u/,
+    /\x1b\[\?\d+;\d\$y/,
+    /\x1b\[[46];\d+;\d+t/,
+    /\x1b\]1[01];rgb:[0-9a-f]{4}\/[0-9a-f]{4}\/[0-9a-f]{4}(?:\x07|\x1b\\)/,
+    /\x1b_Gi=\d+;(?:OK|EINVAL: dimensions required)\x1b\\/,
+  ];
+  const fixed = new RegExp(`^(?:${formats.map(({ source }) => source).join('|')})*$`);
+  const echoed = new RegExp(`[\\r\\n]|${marker}|${hex(marker)}|${base64}`, 'i');
+  const replies = await page.evaluate(
+    async (queries) => {
+      const texts = [];
+      for (const query of queries) {
+        const before = window.backend.bytes.length;
+        const text = () =>
+          new TextDecoder().decode(Uint8Array.from(window.backend.bytes.slice(before)));
+        window.backend.emit(query);
+        window.backend.emit('\x1b[5n');
+        for (let frame = 0; frame === 0 || (frame < 60 && !text().includes('\x1b[0n')); frame += 1)
+          await new Promise(requestAnimationFrame);
+        texts.push(text());
+      }
+      return texts;
+    },
+    rows.map(([, query]) => query)
+  );
+  const unexpected = rows
+    .map(([name], index) => [name, replies[index]])
+    .filter(([, text]) => !text.includes('\x1b[0n') || !fixed.test(text) || echoed.test(text));
+  assert.deepEqual(unexpected, []);
+  assert.deepEqual(page.errors, []);
+});
+
 test('an element without a backend still mounts and accepts local writes', async (t) => {
   const page = await chrome.page(t);
   await page.goto('/');
