@@ -11,6 +11,7 @@ import '@spectrum-web-components/picker/sp-picker.js';
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
 import type { Agent, GuestGate, GuestPort, GuestSeat } from '../model/types.ts';
+import { controlStyles, labelText } from './command-display.ts';
 import { dialogStyles, focused, focusField, themeOf } from './confirm.ts';
 import { failure } from './files.ts';
 
@@ -179,9 +180,11 @@ export class SliccGuestInvite extends LitElement {
 
   static styles = [
     dialogStyles,
+    controlStyles,
     css`
       .fields,
       .link,
+      .from-invite,
       .once {
         inline-size: calc(var(--mod-alert-dialog-max-width) - 2 * var(--mod-alert-dialog-padding));
         box-sizing: border-box;
@@ -219,9 +222,14 @@ export class SliccGuestInvite extends LitElement {
         flex: 1 1 200px;
         inline-size: auto;
       }
+      .from-invite,
       .once {
         margin-block-start: var(--swc-spacing-200);
         padding-inline: var(--swc-spacing-75);
+      }
+      .from-invite {
+        font-size: var(--swc-font-size-100);
+        overflow-wrap: anywhere;
       }
       .problem {
         display: flex;
@@ -265,6 +273,10 @@ export class SliccGuestInvite extends LitElement {
 
   get #current(): GuestCone {
     return this.cones.find((cone) => cone.id === this.cone) ?? (this.cones[0] as GuestCone);
+  }
+
+  get #fromInvite(): boolean {
+    return !this.url && this.port?.fromInvite?.() === true;
   }
 
   #options(field: GateField, cone: GuestCone): GateOption[] {
@@ -402,6 +414,7 @@ export class SliccGuestInvite extends LitElement {
         ${this.#gate('messages', 'Their messages', this.messages)}
         ${this.#gate('tools', 'Their tool calls', this.tools)}
       </div>
+      ${this.#fromInvite ? html`<p id="from-invite" class="from-invite" aria-live="polite" aria-atomic="true" data-from-invite>They see everything from now on, including what your commands print. ${labelText(cone.name)} still knows what came before, so they can ask about it. To keep that apart, start a new conversation first.</p>` : nothing}
       ${this.error ? html`<p class="problem" role="alert" data-error="guest"><swc-icon-alert-triangle size="s" aria-hidden="true"></swc-icon-alert-triangle><span>${this.error}</span></p>` : nothing}
       <swc-button slot="button" variant="secondary" fill-style="outline" data-cancel data-action="cancel-guest" ?disabled=${this.pending} @click=${() => this.#dialog.close()}>Cancel</swc-button>
       <swc-button slot="button" variant="accent" data-action="create-guest-link" ?pending=${this.pending} @click=${() => this.create()}>Create link</swc-button>`;
@@ -422,7 +435,7 @@ export class SliccGuestInvite extends LitElement {
   }
 
   render(): TemplateResult {
-    return html`<dialog aria-labelledby="title" data-guest-invite=${this.url ? 'link' : 'form'} @cancel=${this.#cancel} @close=${this.#closed}>
+    return html`<dialog aria-labelledby="title" aria-describedby=${this.#fromInvite ? 'from-invite' : nothing} data-guest-invite=${this.url ? 'link' : 'form'} @cancel=${this.#cancel} @close=${this.#closed}>
       <sp-alert-dialog variant="confirmation">${this.url ? this.#link() : this.#form()}</sp-alert-dialog>
     </dialog>`;
   }

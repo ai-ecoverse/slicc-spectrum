@@ -8210,6 +8210,169 @@ test('guests: in forced colours the invite dialog doesn’t scroll sideways', as
   );
 });
 
+async function openInvite(page) {
+  await page.evaluate(() => {
+    window.app.show('network');
+    window.netPanel = () => window.$('slicc-app', 'slicc-dock').content('network')?.shadowRoot;
+    window.invite = (selector) => window.$('slicc-app', 'slicc-guest-invite', selector);
+    window.fromInvite = () => window.invite('[data-from-invite]')?.textContent.trim() ?? null;
+    return true;
+  });
+  await page.until(() => !!window.netPanel()?.querySelector('[data-action=invite-guest]'));
+  await page.evaluate(() => window.netPanel().querySelector('[data-action=invite-guest]').click());
+  await page.until(() => !!window.invite('dialog[open]'));
+  await page.until(() => window.invite('dialog').getAnimations().length === 0);
+}
+
+const inviteText = (name) =>
+  `They see everything from now on, including what your commands print. ${name} still knows what came before, so they can ask about it. To keep that apart, start a new conversation first.`;
+
+const describedInvite = async (page) => {
+  const { nodes } = await page.send('Accessibility.getFullAXTree');
+  return nodes.find(
+    (node) => node.role?.value === 'dialog' && node.name?.value === 'Invite a guest'
+  )?.description?.value;
+};
+
+test('guests: the invite dialog says what a guest sees from their invitation on, by the chosen cone’s name', async (t) => {
+  const page = await open(t, { guests: 'from-invite' });
+  await page.evaluate(() => {
+    const list = window.model.agent.list.bind(window.model.agent);
+    window.model.agent.list = () =>
+      list().map((agent) =>
+        agent.id === 'cone-harbor' ? { ...agent, name: 'har\u202Ebor' } : agent
+      );
+    return true;
+  });
+  await openInvite(page);
+  assert.equal(await page.evaluate(() => window.fromInvite()), inviteText('sliccy'));
+  assert.equal(await describedInvite(page), inviteText('sliccy'));
+  await page.evaluate(() => {
+    window.changes = 0;
+    const note = window.invite('[data-from-invite]');
+    new MutationObserver((records) => {
+      window.changes += records.length;
+    }).observe(note, { childList: true, characterData: true, subtree: true });
+    window.invite('#guest-name').focus();
+    return true;
+  });
+  await page.send('Input.insertText', { text: 'Ine' });
+  await page.send('Input.insertText', { text: 's' });
+  await page.until(() => window.$('slicc-app', 'slicc-guest-invite').label === 'Ines');
+  assert.equal(await page.evaluate(() => window.changes), 0);
+  await page.evaluate(() => {
+    const picker = window.invite('#guest-cone');
+    picker.value = 'cone-harbor';
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  });
+  await page.until(() => window.changes > 0);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const note = window.invite('[data-from-invite]');
+      return [
+        window.fromInvite(),
+        note.querySelector('.control').getAttribute('aria-label'),
+        note.getAttribute('aria-live'),
+      ];
+    }),
+    [inviteText('harU+202Ebor'), 'U+202E', 'polite']
+  );
+  await page.evaluate(() => window.invite('[data-action=create-guest-link]').click());
+  await page.until(() => !!window.invite('dialog[data-guest-invite=link]'));
+  assert.deepEqual(
+    await page.evaluate(() => [
+      window.fromInvite(),
+      window.invite('dialog').hasAttribute('aria-describedby'),
+    ]),
+    [null, false]
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+for (const answer of ['missing', false]) {
+  test(`guests: the invite dialog promises nothing about earlier messages when fromInvite is ${answer}`, async (t) => {
+    const page = await open(t, { guests: 'from-invite' });
+    await page.evaluate((answer) => {
+      window.model.guests.fromInvite = answer === 'missing' ? undefined : () => answer;
+      return true;
+    }, answer);
+    await openInvite(page);
+    assert.deepEqual(
+      await page.evaluate(() => [
+        window.fromInvite(),
+        window.invite('dialog').hasAttribute('aria-describedby'),
+      ]),
+      [null, false]
+    );
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+for (const [width, height, forced] of [
+  [1280, 800, 'none'],
+  [420, 860, 'none'],
+  [420, 860, 'active'],
+]) {
+  test(`guests: at ${width} × ${height} the invite dialog fits, with its text and buttons in reach (forced colours ${forced})`, async (t) => {
+    const page = await open(t, { guests: 'from-invite' });
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width,
+      height,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await page.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'forced-colors', value: forced }],
+    });
+    t.after(() => page.send('Emulation.clearDeviceMetricsOverride').catch(() => {}));
+    t.after(() => page.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => {}));
+    await page.until(
+      (phone) => (document.querySelector('slicc-app').screen === 'phone') === phone,
+      width === 420
+    );
+    await openInvite(page);
+    await page.until(() => window.invite('dialog').getBoundingClientRect().right <= innerWidth);
+    assert.deepEqual(
+      await page.evaluate(() => {
+        const dialog = window.invite('dialog');
+        const alert = window.invite('sp-alert-dialog');
+        const content = alert.shadowRoot.querySelector('.content');
+        const inside = (node, around) => {
+          const box = node.getBoundingClientRect();
+          const frame = around.getBoundingClientRect();
+          const hit = window
+            .$('slicc-app', 'slicc-guest-invite')
+            .shadowRoot.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          return (
+            box.top >= frame.top &&
+            box.bottom <= frame.bottom &&
+            box.left >= frame.left &&
+            box.right <= frame.right &&
+            (hit === node || node.contains(hit))
+          );
+        };
+        const frame = dialog.getBoundingClientRect();
+        const text = window.invite('[data-from-invite]');
+        const buttons = ['cancel-guest', 'create-guest-link'].map((action) =>
+          inside(window.invite(`[data-action=${action}]`), dialog)
+        );
+        text.scrollIntoView({ block: 'nearest' });
+        return {
+          framed: frame.top >= 0 && frame.left >= 0 && frame.bottom <= innerHeight,
+          wide: [dialog, alert, ...alert.shadowRoot.querySelectorAll('*')]
+            .filter((node) => node.scrollWidth > node.clientWidth && node.clientWidth > 0)
+            .map((node) => node.localName + (node.className ? `.${node.className}` : '')),
+          text: inside(text, content),
+          buttons,
+        };
+      }),
+      { framed: true, wide: [], text: true, buttons: [true, true] }
+    );
+    assert.deepEqual(page.errors, []);
+  });
+}
+
 test('following without Control, approvals and Guests still show and work', async (t) => {
   const page = await open(t, {
     follow: 'watch',

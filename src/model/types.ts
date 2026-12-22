@@ -2074,6 +2074,7 @@ export interface GuestPort extends Subscribable<GuestEvents> {
   revoke(id: string): Promise<void>;
   unavailable?(): string | null;
   gates?(): GuestGateChoices;
+  fromInvite?(): boolean;
 }
 
 export type SupportState =
