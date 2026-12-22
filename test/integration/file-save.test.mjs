@@ -298,6 +298,21 @@ test('a save keeps the line endings of every line that was not changed', async (
     ],
     ['mixed, lines removed', mixed, 'kelp\ntide\n', '', 'reef\r\nmoor\r\nbuoy\n'],
     ['the same line repeated', 'reef\r\nreef\n', 'reef\n', '', 'reef\r\n'],
+    [
+      'a lone CR before a blank LF line',
+      'reef\rkelp\n\ntide',
+      'kelp',
+      'cove',
+      'reef\rcove\r\n\ntide',
+    ],
+    [
+      'a line split in two before a blank LF line',
+      'reef\rkelp\n\ntide',
+      'kelp',
+      'cove\nsand',
+      'reef\rcove\rsand\r\n\ntide',
+    ],
+    ['a line removed before a blank LF line', 'reef\rkelp\n\ntide', 'kelp\n', '', 'reef\r\n\ntide'],
     ['no ending to go by', 'reef', 'reef', 'reef\nkelp\n', 'reef\nkelp\n'],
   ];
   for (const [name, before, from, to, after] of cases) {

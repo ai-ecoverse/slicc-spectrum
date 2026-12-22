@@ -622,13 +622,17 @@ function keepEndings(base: string, draft: string): string {
   let tail = after.length;
   while (tail > head && tail + shift > head && before[tail + shift - 1] === after[tail - 1]) tail--;
   let ending = endings[0] ?? '\n';
-  let out = '';
-  after.forEach((line, index) => {
+  const kept = after.map((_, index) => {
     if (index < head) ending = endings[index] ?? ending;
     else if (index >= tail) ending = endings[index + shift] ?? ending;
-    out += index < after.length - 1 ? line + ending : line;
+    return index < after.length - 1 ? ending : '';
   });
-  return out;
+  return after
+    .map((line, index) => {
+      const merges = kept[index] === '\r' && after[index + 1] === '' && kept[index + 1] === '\n';
+      return line + (merges ? '\r\n' : kept[index]);
+    })
+    .join('');
 }
 
 export class SliccFileView extends ThemedElement {
