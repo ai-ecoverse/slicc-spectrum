@@ -49,6 +49,8 @@ async function opened<T>(
   }
 }
 
+const absent = new Set(['NotFoundError', 'TypeMismatchError']);
+
 function same(a: FileEntry | undefined, b: FileEntry): boolean {
   return a?.kind === b.kind && a.size === b.size && a.modified === b.modified;
 }
@@ -279,8 +281,9 @@ export class KernelFiles extends Emitter<FileEvents> implements FilePort {
         () => true
       );
       await dir.removeEntry(name, { recursive: true });
-    } catch {
-      throw new Error(`ENOENT: ${path}`);
+    } catch (error) {
+      if (absent.has((error as Error).name)) throw new Error(`ENOENT: ${path}`);
+      throw error;
     }
     if (tree) this.#notice([parentOf(target)], [target]);
     else this.#notice([target, parentOf(target)]);

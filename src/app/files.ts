@@ -149,6 +149,7 @@ export const errorCss = css`
     color: var(--swc-negative-content-color-default);
     background: var(--swc-background-layer-1-color);
     white-space: normal;
+    overflow-wrap: anywhere;
   }
   .error:not(:empty) {
     padding: var(--swc-spacing-75) var(--swc-spacing-100) var(--swc-spacing-75) var(--swc-spacing-200);
@@ -159,6 +160,14 @@ export const errorCss = css`
     color: var(--swc-negative-content-color-default);
   }
 `;
+
+export function errorLine(error: string): TemplateResult {
+  return html`<div class="error" role="status" aria-live="polite">${
+    error
+      ? html`<swc-icon-alert-diamond size="s" aria-hidden="true"></swc-icon-alert-diamond><span>${error}</span>`
+      : nothing
+  }</div>`;
+}
 
 const blank: TreeView = { scroll: 0, selected: [], focused: null, shown: false, end: false };
 
@@ -556,11 +565,7 @@ export class SliccFiles extends ModelElement {
   render(): TemplateResult {
     const files = this.model?.files;
     return html`<div class="bar"><span class="total">${this.count} files</span><span class="spacer"></span>${this.#mountButton(files)}</div>
-      <div class="error" role="status" aria-live="polite">${
-        this.error
-          ? html`<swc-icon-alert-diamond size="s" aria-hidden="true"></swc-icon-alert-diamond><span>${this.error}</span>`
-          : nothing
-      }</div>
+      ${errorLine(this.error)}
       ${this.#waiting(files)}
       ${this.#strip(files)}
       <div class="find">${search({
@@ -608,12 +613,15 @@ export class SliccFileView extends ThemedElement {
     missing: { state: true },
     draft: { state: true },
     saving: { state: true },
+    error: { state: true },
   };
   declare path: string;
   declare text: string | null;
   declare missing: boolean;
   declare draft: string | null;
   declare saving: boolean;
+  declare error: string;
+  #attempt = 0;
 
   constructor() {
     super();
@@ -622,11 +630,13 @@ export class SliccFileView extends ThemedElement {
     this.missing = false;
     this.draft = null;
     this.saving = false;
+    this.error = '';
   }
 
   static styles = [
     shared,
     panelCss,
+    errorCss,
     css`
       slicc-code-view {
         flex: 1;
@@ -658,22 +668,33 @@ export class SliccFileView extends ThemedElement {
     void this.updateComplete.then(() => this.focusOn('textarea'));
   }
 
-  cancel(): void {
+  #close(): void {
+    this.#attempt++;
     this.draft = null;
+    this.saving = false;
+    this.error = '';
+  }
+
+  cancel(): void {
+    this.#close();
   }
 
   async save(): Promise<void> {
     const model = this.model;
     if (!model || this.draft === null) return;
     const draft = this.draft;
+    const attempt = ++this.#attempt;
     this.saving = true;
+    this.error = '';
     try {
       await model.files.write(this.path, draft);
       this.text = draft;
       this.missing = false;
-      if (this.draft === draft) this.draft = null;
+      if (this.draft === draft) this.#close();
+    } catch (error) {
+      if (attempt === this.#attempt) this.error = failure(error);
     } finally {
-      this.saving = false;
+      if (attempt === this.#attempt) this.saving = false;
     }
   }
 
@@ -759,6 +780,7 @@ export class SliccFileView extends ThemedElement {
         }
         ${this.#actions()}
       </div>
+      ${errorLine(this.error)}
       ${this.#body(change)}`;
   }
 }
