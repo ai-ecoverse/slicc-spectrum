@@ -605,6 +605,32 @@ export class SliccFiles extends ModelElement {
   }
 }
 
+const newline = /\r\n|\r|\n/g;
+
+function normalized(text: string): string {
+  return text.replace(newline, '\n');
+}
+
+function keepEndings(base: string, draft: string): string {
+  const before = normalized(base).split('\n');
+  const after = normalized(draft).split('\n');
+  const endings = base.match(newline) ?? [];
+  const common = Math.min(before.length, after.length);
+  let head = 0;
+  while (head < common && before[head] === after[head]) head++;
+  const shift = before.length - after.length;
+  let tail = after.length;
+  while (tail > head && tail + shift > head && before[tail + shift - 1] === after[tail - 1]) tail--;
+  let ending = endings[0] ?? '\n';
+  let out = '';
+  after.forEach((line, index) => {
+    if (index < head) ending = endings[index] ?? ending;
+    else if (index >= tail) ending = endings[index + shift] ?? ending;
+    out += index < after.length - 1 ? line + ending : line;
+  });
+  return out;
+}
+
 export class SliccFileView extends ThemedElement {
   static properties = {
     ...ThemedElement.properties,
@@ -622,6 +648,7 @@ export class SliccFileView extends ThemedElement {
   declare saving: boolean;
   declare error: string;
   #attempt = 0;
+  #base = { text: '' };
 
   constructor() {
     super();
@@ -664,7 +691,8 @@ export class SliccFileView extends ThemedElement {
   ];
 
   edit(): void {
-    this.draft = this.text ?? '';
+    this.#base = { text: this.text ?? '' };
+    this.draft = this.#base.text;
     void this.updateComplete.then(() => this.focusOn('textarea'));
   }
 
@@ -682,15 +710,17 @@ export class SliccFileView extends ThemedElement {
   async save(): Promise<void> {
     const model = this.model;
     if (!model || this.draft === null) return;
-    const draft = this.draft;
+    const base = this.#base;
+    const text = keepEndings(base.text, this.draft);
     const attempt = ++this.#attempt;
     this.saving = true;
     this.error = '';
     try {
-      await model.files.write(this.path, draft);
-      this.text = draft;
+      await model.files.write(this.path, text);
+      this.text = text;
+      base.text = text;
       this.missing = false;
-      if (this.draft === draft) this.#close();
+      if (this.draft !== null && normalized(this.draft) === normalized(text)) this.#close();
     } catch (error) {
       if (attempt === this.#attempt) this.error = failure(error);
     } finally {
