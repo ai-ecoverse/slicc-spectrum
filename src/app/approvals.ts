@@ -1180,6 +1180,11 @@ export class SliccApprovals extends ModelElement {
     else void this.decide(approval, 'deny');
   }
 
+  #putOff(event: MouseEvent, approval: Approval): void {
+    if (event.detail && !this.#arming.counts(event)) return;
+    this.#defer(approval);
+  }
+
   #defer(approval: Approval): void {
     if (this.busy || this.#pending.has(approval.id)) return;
     this.#closed.add(approval.id);
@@ -1277,7 +1282,7 @@ export class SliccApprovals extends ModelElement {
     return html`${this.#button(approval, 'deny', click ? 'Cancel' : 'Deny', 'secondary')}
       ${stops(approval) ? html`${this.#button(approval, 'stop', 'Deny and stop', 'secondary')}${this.wrapped ? html`<span slot="button" class="break" aria-hidden="true"></span>` : nothing}` : nothing}
       ${always ? this.#button(approval, 'always', alwaysLabel(approval), 'secondary') : stops(approval) && awaitsAlways(approval) ? html`<swc-button slot="button" class="room" variant="secondary" fill-style="outline" aria-hidden="true" inert>${alwaysLabel(approval)}</swc-button>` : nothing}
-      ${approval.kind === 'extension' ? html`<swc-button slot="button" variant="secondary" fill-style="outline" data-action="later" ?disabled=${!!this.busy} @click=${() => this.#defer(approval)}>${extensionLabels.later}</swc-button>` : nothing}
+      ${approval.kind === 'extension' ? html`<swc-button slot="button" variant="secondary" fill-style="outline" data-action="later" ?disabled=${!!this.busy} @click=${(event: MouseEvent) => this.#putOff(event, approval)}>${extensionLabels.later}</swc-button>` : nothing}
       ${offersOnce(approval) ? this.#button(approval, 'once', onceLabel(approval), 'accent') : nothing}`;
   }
 

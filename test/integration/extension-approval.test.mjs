@@ -16,6 +16,7 @@ const chrome = await launch();
 after(() => chrome.close());
 
 const id = 'ext-harbor-tides';
+const next = 'ext-harbor-tides-2';
 const integrity = '7c4e1a9b2d3f60587e9a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6a';
 const dir = '/usr/local/share/pnpm/global/5/node_modules/pi-harbor-tides';
 const other = '0123456789abcdef'.repeat(4);
@@ -392,6 +393,60 @@ test('Escape and Later hide an extension request without deciding it, it stays i
   assert.deepEqual(await page.evaluate(() => window.model.approvals.decisions), [
     ['apr-sudo', 'deny'],
   ]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a double-click on Later puts off one extension request, and the next stays until Later is clicked again', async (t) => {
+  const page = await open(t, 'none');
+  await page.evaluate(() => {
+    window.$('slicc-app', 'slicc-approvals').arming = 1500;
+    return true;
+  });
+  await raise(page, extension());
+  await raise(page, extension({ id: next }));
+  await ask(page);
+  const laterAt = () =>
+    page.evaluate(() => {
+      const box = window.approvals().querySelector('[data-action=later]').getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    });
+  const point = await laterAt();
+  const click = async (clickCount) => {
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount });
+  };
+  await click(1);
+  await click(2);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(
+    await page.evaluate(() => window.approvals().querySelector('dialog')?.dataset.approval),
+    next
+  );
+  assert.deepEqual(await laterAt(), point);
+  assert.deepEqual(await page.evaluate(() => window.card().disabled), []);
+  await clickApproval(page, 'later');
+  await page.until(() => !window.approvals().querySelector('dialog'));
+  assert.deepEqual(
+    await page.evaluate(() => window.model.approvals.list().map((item) => item.id)),
+    [id, next]
+  );
+  assert.deepEqual(await page.evaluate(() => window.model.approvals.decisions), []);
+  assert.deepEqual(page.errors, []);
+});
+
+test('Later by keyboard needs no arming delay', async (t) => {
+  const page = await open(t, 'none');
+  await page.evaluate(() => {
+    window.$('slicc-app', 'slicc-approvals').arming = 60_000;
+    return true;
+  });
+  await raise(page, extension());
+  await page.until(() => window.approvals().activeElement?.dataset.action === 'deny');
+  await page.press('Tab');
+  await page.until(() => window.approvals().activeElement?.dataset.action === 'later');
+  await page.press('Enter');
+  await page.until(() => !window.approvals().querySelector('dialog'));
+  assert.deepEqual(await page.evaluate(() => window.model.approvals.decisions), []);
   assert.deepEqual(page.errors, []);
 });
 
