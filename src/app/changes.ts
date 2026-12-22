@@ -10,6 +10,7 @@ import {
   author,
   basename,
   errorCss,
+  errorLine,
   failure,
   panelCss,
   request,
@@ -81,14 +82,6 @@ export function commands(text: string): {
     typeof part === 'string' || !part.code ? [] : [part.code]
   );
   return { parts, codes: [...new Set(codes)] };
-}
-
-function errorLine(error: string): TemplateResult {
-  return html`<div class="error" role="status" aria-live="polite">${
-    error
-      ? html`<swc-icon-alert-diamond size="s" aria-hidden="true"></swc-icon-alert-diamond><span>${error}</span>`
-      : nothing
-  }</div>`;
 }
 
 export class SliccChanges extends ModelElement {

@@ -166,6 +166,77 @@ test('each Files panel change posts one fs notice, after it has committed, namin
   assert.deepEqual(page.errors, []);
 });
 
+test('removing a file that is held open keeps the browser’s own error, and only a missing path is ENOENT', async (t) => {
+  const page = await chrome.page(t);
+  await boot(page);
+  await page.evaluate(async () => {
+    const { fs } = window.client;
+    await fs.rm('/home/h', { force: true });
+    await fs.mkdir('/home/h');
+    await fs.writeFile('/home/h/notes.txt', 'held\n');
+    await window.model.files.refresh();
+    const source = `
+      let access;
+      onmessage = async ({ data }) => {
+        if (data === 'release') access.close();
+        else {
+          let dir = await navigator.storage.getDirectory();
+          for (const part of data.slice(0, -1)) dir = await dir.getDirectoryHandle(part);
+          access = await (await dir.getFileHandle(data.at(-1))).createSyncAccessHandle();
+        }
+        postMessage('done');
+      };
+    `;
+    const worker = new Worker(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })));
+    window.holder = (message) =>
+      new Promise((resolve, reject) => {
+        worker.onmessage = () => resolve(true);
+        worker.onerror = (event) => reject(new Error(event.message));
+        worker.postMessage(message);
+      });
+    await window.holder(['home', 'h', 'notes.txt']);
+    window.refusal = (attempt) =>
+      attempt.then(
+        () => null,
+        (error) => ({
+          name: error.name,
+          message: error.message,
+          dom: error instanceof DOMException,
+        })
+      );
+  });
+  await listen(page);
+
+  const remove = (path) =>
+    page.evaluate((path) => window.refusal(window.model.files.remove(path)), path);
+  const own = await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const home = await root.getDirectoryHandle('home');
+    const dir = await home.getDirectoryHandle('h');
+    return {
+      file: await window.refusal(dir.removeEntry('notes.txt', { recursive: true })),
+      folder: await window.refusal(home.removeEntry('h', { recursive: true })),
+    };
+  });
+  assert.equal(own.file.name, 'NoModificationAllowedError');
+  assert.equal(own.folder.name, 'NoModificationAllowedError');
+  assert.deepEqual(await remove('/home/h/notes.txt'), own.file);
+  assert.deepEqual(await remove('/home/h'), own.folder);
+  for (const path of ['/home/h/none.txt', '/home/h/none/x.txt', '/home/h/notes.txt/x.txt'])
+    assert.deepEqual(await remove(path), { name: 'Error', message: `ENOENT: ${path}`, dom: false });
+  assert.deepEqual(await notices(page, 0), []);
+  assert.equal(await page.evaluate(() => window.model.files.read('/home/h/notes.txt')), 'held\n');
+
+  await page.evaluate(() => window.holder('release'));
+  assert.equal(await remove('/home/h/notes.txt'), null);
+  assert.deepEqual(await remove('/home/h/notes.txt'), {
+    name: 'Error',
+    message: 'ENOENT: /home/h/notes.txt',
+    dom: false,
+  });
+  assert.deepEqual(page.errors, []);
+});
+
 const WATCHER = `export default async function (ctx) {
   const [dir, want, ready] = ctx.argv.slice(1);
   const heard = [];
