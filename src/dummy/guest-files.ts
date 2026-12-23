@@ -657,11 +657,12 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
   }
 
   async #progress(folder: Holder['folder'], total: number): Promise<boolean> {
+    const { state } = folder;
     for (let step = 0; step < 5; step++) {
       folder.progress = { done: Math.round((total * step) / 5), total };
       this.#announce();
       await this.#clock.sleep(12);
-      if (this.#holders.get(folder.id)?.folder !== folder) return false;
+      if (this.#holders.get(folder.id)?.folder !== folder || folder.state !== state) return false;
     }
     folder.state = 'ready';
     delete folder.progress;
@@ -701,6 +702,7 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
     else {
       Object.assign(folder, { state: 'kept', until: Date.now() + 7 * day });
       delete folder.note;
+      delete folder.progress;
     }
   }
 

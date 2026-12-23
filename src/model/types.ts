@@ -2113,6 +2113,7 @@ export interface GuestFolder {
   state: GuestFolderState;
   progress?: { done: number; total: number };
   note?: string;
+  behind?: number;
   until?: number;
   changes: readonly GuestChange[];
   more?: { steers: number; runs: number; rest: number; deleted?: number };

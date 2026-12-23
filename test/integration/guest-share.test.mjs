@@ -1344,6 +1344,55 @@ test('sharing, updating and taking back work in the demo from start to end', asy
   assert.deepEqual(page.errors, []);
 });
 
+for (const [doing, state, begin] of [
+  [
+    'being updated',
+    'updating',
+    async (port) => {
+      const { handle } = await port.preview('cone-sliccy', '/workspace/harbor', 'copy-harbor');
+      await port.update('copy-harbor', { preview: handle });
+      return 'copy-harbor';
+    },
+  ],
+  [
+    'being made',
+    'copying',
+    async (port) => {
+      const { handle } = await port.preview('cone-sliccy', '/workspace/harbor-site');
+      await port.add('seat-mara', { preview: handle });
+      const { id } = port.list().find((folder) => folder.state === 'copying');
+      port.edit(id, 'docs/new.md', 'new\n');
+      return id;
+    },
+  ],
+]) {
+  test(`in the demo, a copy that was ${doing} when its guest was revoked stays kept`, async (t) => {
+    const page = await start(t, { 'guest-files': 'copies' });
+    const seen = await page.evaluate(
+      async (begin, state) => {
+        const { guests, guestFolders: port } = window.model;
+        const id = await new Function(`return (${begin})`)()(port);
+        const folder = () => port.list().find((one) => one.id === id);
+        const states = [folder().state];
+        port.on('folders', () => states.push(folder().state));
+        await guests.revoke('seat-mara');
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const { ended } = folder().seat;
+        return {
+          before: states[0] === state,
+          after: [...new Set(states.slice(states.indexOf('kept')))],
+          ended: typeof ended,
+          progress: folder().progress ?? null,
+        };
+      },
+      String(begin),
+      state
+    );
+    assert.deepEqual(seen, { before: true, after: ['kept'], ended: 'number', progress: null });
+    assert.deepEqual(page.errors, []);
+  });
+}
+
 for (const [name, folder, kept] of [
   ['a copy with changes', { changes: ['a.md'] }, true],
   ['a copy without changes', {}, false],
