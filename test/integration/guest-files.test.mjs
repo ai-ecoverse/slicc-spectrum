@@ -966,6 +966,29 @@ test('Accept waits for the end of the comparison and for the view to settle', as
   assert.deepEqual(page.errors, []);
 });
 
+for (const height of [60, 60.2, 60.4, 60.6, 60.8]) {
+  test(`the end of the comparison counts when the text above it is ${height} px high`, async (t) => {
+    const page = await open(t, 'long');
+    await openFile(page, 'scripts/tides.js');
+    await page.until(() => !!window.said('[data-allow-hint]'));
+    await page.evaluate((height) => {
+      const facts = window.file().querySelector('.facts');
+      facts.style.boxSizing = 'border-box';
+      facts.style.blockSize = `${height}px`;
+      return true;
+    }, height);
+    await wait(100);
+    assert.equal(await page.evaluate(() => window.accepts()), false);
+    await page.evaluate(() => {
+      const scroll = window.file().querySelector('.scroll');
+      scroll.scrollTop = scroll.scrollHeight;
+      return true;
+    });
+    await page.within(5000, () => window.accepts() === true);
+    assert.deepEqual(page.errors, []);
+  });
+}
+
 test('an ordinary file with a handle can be accepted without scrolling', async (t) => {
   const page = await open(t, 'none');
   const after = Array.from({ length: 200 }, (_, i) => `line ${i}`).join('\n');

@@ -208,8 +208,8 @@ export class SliccGuestFile extends ThemedElement {
       }
       .end {
         display: block;
-        inline-size: 0;
-        block-size: 0;
+        inline-size: var(--swc-border-width-100);
+        block-size: var(--swc-border-width-100);
       }
       .wait {
         display: flex;
