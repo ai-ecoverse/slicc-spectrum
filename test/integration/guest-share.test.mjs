@@ -209,6 +209,15 @@ async function add(page, path) {
   );
 }
 
+const onScreen = (page, selector) =>
+  page.evaluate((selector) => {
+    const box = window.at('share', selector).getBoundingClientRect();
+    const hit = window.root
+      .share()
+      .elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return !!hit?.closest(selector);
+  }, selector);
+
 const turn = (page, where, path) =>
   click(page, where, `[data-secret="${path}"] [data-action=copy-secret]`);
 
@@ -429,17 +438,8 @@ test('the preview says what is copied, what stays out and why, with secrets firs
     '38 files and folders stay out because git ignores them or they hold installed packages.'
   );
   assert.equal(await text(page, 'share', '[data-fact=unchecked]'), unchecked);
-  assert.equal(
-    await page.evaluate(() => {
-      const box = window.at('share', '[data-fact=unchecked]').getBoundingClientRect();
-      const hit = window.root
-        .share()
-        .elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-      return !!hit.closest('[data-fact=unchecked]');
-    }),
-    true,
-    'on screen without scrolling'
-  );
+  assert.equal(await onScreen(page, '[data-fact=unchecked]'), true, 'on screen without scrolling');
+  assert.equal(await text(page, 'share', '[data-fact=stops]'), null, 'only when updating');
   assert.deepEqual(page.errors, []);
 });
 
@@ -1233,6 +1233,15 @@ test('updating a copy shows what is newer first, and sends the confirmed secrets
   );
   assert.equal(await text(page, 'share', '[data-more-newer]'), 'and 6 more');
   assert.equal(await text(page, 'share', '[data-fact=unchecked]'), unchecked);
+  assert.equal(
+    await text(page, 'share', '[data-fact=stops]'),
+    'The programs that Mara is running stop.'
+  );
+  assert.equal(
+    await onScreen(page, '[data-fact=stops]'),
+    true,
+    'on screen without scrolling, before the click'
+  );
   assert.deepEqual(await switches(page, 'share'), [false, false]);
   await turn(page, 'share', 'b.pem');
   await confirmed(page);
@@ -1254,6 +1263,7 @@ test('updating a copy shows what is newer first, and sends the confirmed secrets
     await text(page, 'share', '[data-count]'),
     'Nothing in your folder is newer than the copy.'
   );
+  assert.equal(await text(page, 'share', '[data-fact=stops]'), null);
   assert.equal(await page.evaluate(() => !!window.at('share', '[data-action=share-send]')), false);
   assert.deepEqual(page.errors, []);
 });

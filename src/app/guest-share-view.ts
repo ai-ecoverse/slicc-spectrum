@@ -229,10 +229,14 @@ export function secretQuestion(guest: string, folder: string, path: string): Con
   };
 }
 
+const stopping = (guest: string): string => `The programs that ${isolated(guest)} is running stop`;
+
+export const stopsLine = (guest: string): string => `${stopping(guest)}.`;
+
 export function takeBackQuestion(folder: FolderView): ConfirmOptions {
   return {
     title: `Take back the copy of ${isolated(baseOf(folder.path as string))}?`,
-    body: `The programs that ${isolated(folder.guest)} is running stop, and the copy goes away. Changes you haven’t accepted are kept for 7 days.`,
+    body: `${stopping(folder.guest)}, and the copy goes away. Changes you haven’t accepted are kept for 7 days.`,
     action: 'Take back',
     variant: 'destructive',
   };

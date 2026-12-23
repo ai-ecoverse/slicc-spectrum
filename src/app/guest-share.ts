@@ -48,6 +48,7 @@ import {
   secretQuestion,
   secretsLine,
   sharePort,
+  stopsLine,
   updatePort,
 } from './guest-share-view.ts';
 import { said } from './hidden-text.ts';
@@ -195,8 +196,13 @@ export const shareStyles = [
       font-size: var(--swc-font-size-100);
       line-height: var(--swc-line-height-200);
     }
-    .last .on:not(:empty) {
+    .last p {
+      margin: 0;
+    }
+    .last p + p:not(:empty) {
       margin-block-start: var(--swc-spacing-75);
+    }
+    .last .on {
       font-weight: var(--swc-bold-font-weight);
     }
     .sr {
@@ -521,9 +527,10 @@ export class ShareSteps implements ReactiveController {
     </section>`;
   }
 
-  #last(): TemplateResult {
+  #last({ copy, guest }: StepsOptions): TemplateResult {
     return html`<div slot="button" class="last">
       ${warningFact(uncheckedLine, 'unchecked')}
+      ${copy === undefined ? nothing : warningFact(stopsLine(guest), 'stops')}
       <p class="on" role="status" data-secrets-on=${this.on.size}>${this.on.size ? secretsLine(this.on.size) : nothing}</p>
     </div>`;
   }
@@ -554,7 +561,7 @@ export class ShareSteps implements ReactiveController {
     const leaves = !options.nested && (picked === null || options.start !== undefined);
     return html`<h2 id="title" slot="heading" tabindex="-1">${title}</h2>
       <div class="share" data-step=${picked === null ? 'choose' : 'preview'}>${picked === null ? this.#choice(options) : this.#look(options, picked)}</div>
-      ${view?.handle ? this.#last() : nothing}
+      ${view?.handle ? this.#last(options) : nothing}
       <swc-button slot="button" variant="secondary" fill-style="outline" data-action="share-back" ?disabled=${this.sending} @click=${() => this.back()}>${leaves ? 'Cancel' : 'Back'}</swc-button>
       ${
         sends
