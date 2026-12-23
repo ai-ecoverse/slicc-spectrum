@@ -10,6 +10,7 @@ import * as extras from './extras.ts';
 import { DummyFiles, type MountScenario } from './files.ts';
 import * as fixtures from './fixtures.ts';
 import { DummyFollow, type FollowScenario } from './follow.ts';
+import { DummyGuestFiles, type GuestFilesScenario } from './guest-files.ts';
 import { DummyGuests, type GuestsScenario } from './guests.ts';
 import { DummyImport, type ImportScenario } from './import.ts';
 import { DummyLive, DummySwitches, type LiveScenario } from './live.ts';
@@ -70,6 +71,7 @@ export interface DummyOptions {
   follow?: FollowScenario | 'off';
   vault?: VaultScenario | 'off';
   guests?: GuestsScenario | 'off';
+  guestFiles?: GuestFilesScenario | 'off';
   support?: SupportScenario | 'off';
   accounts?: 'settings' | 'vault' | 'dual';
   providers?: 'connected' | 'none' | 'all';
@@ -104,6 +106,7 @@ export interface DummyModel extends SliccModel {
   follow?: DummyFollow;
   vault?: DummyVault;
   guests?: DummyGuests;
+  guestFolders?: DummyGuestFiles;
   support?: DummySupport;
   previews?: DummyPreviews;
 }
@@ -266,6 +269,7 @@ export function createDummyModel({
   vault = 'off',
   entry = 'input',
   guests = 'off',
+  guestFiles = 'off',
   support = 'off',
   accounts = 'settings',
   providers = 'connected',
@@ -374,6 +378,9 @@ export function createDummyModel({
     ...(follow === 'off' ? {} : { follow: new DummyFollow(follow, time) }),
     ...(vaultPort ? { vault: vaultPort } : {}),
     ...guestsPort(guests, time),
+    ...(guestFiles === 'off'
+      ? {}
+      : { guestFolders: new DummyGuestFiles(guestFiles, time, files, vaultPort) }),
     ...(support === 'off' ? {} : { support: new DummySupport(support, time) }),
     ...(previews === 'off' ? {} : { previews: new DummyPreviews(time) }),
   };

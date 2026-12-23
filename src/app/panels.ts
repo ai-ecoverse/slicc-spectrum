@@ -2,6 +2,7 @@ import type { IDockviewPanel, PanelParams, SliccDock } from '../components/dock.
 import type { SliccModel, Sprinkle, TerminalInfo } from '../model/types.ts';
 import type { ModelElement } from './base.ts';
 import { basename } from './files.ts';
+import { shownLabel } from './hidden-text.ts';
 
 export type Direction = 'left' | 'right' | 'above' | 'below' | 'within';
 export type Side = 'left' | 'center' | 'right';
@@ -136,6 +137,15 @@ export const surfaces: Surface[] = [
     title: 'Approvals',
     tag: 'slicc-approvals-panel',
     icon: 'swc-icon-lock',
+    side: 'right',
+    open: [],
+    width: 360,
+  },
+  {
+    id: 'guest-files',
+    title: 'Guest files',
+    tag: 'slicc-guest-files',
+    icon: 'swc-icon-files',
     side: 'right',
     open: [],
     width: 360,
@@ -317,6 +327,28 @@ export function openChat(
   return id;
 }
 
+function openBeside(
+  dock: SliccDock,
+  panel: { id: string; component: string; title: string; params: PanelParams },
+  screen: ScreenClass,
+  focus: boolean
+): string {
+  const { id } = panel;
+  if (!dock.has(id)) {
+    const sibling = dock.api.panels.find((panel) => /^(file|diff|guest-file):/.test(panel.id));
+    const chat = chats(dock)[0];
+    const place: Placement = sibling
+      ? { position: { referencePanel: sibling.id, direction: 'within' } }
+      : chat && screen === 'desktop'
+        ? { position: { referencePanel: chat, direction: 'right' } }
+        : placement(dock, 'center', screen);
+    dock.open({ ...panel, inactive: !focus, ...place });
+  }
+  if (focus) dock.focusPanel(id);
+  else dock.reveal(id);
+  return id;
+}
+
 export function openDocument(
   dock: SliccDock,
   kind: DocumentKind,
@@ -324,27 +356,37 @@ export function openDocument(
   screen: ScreenClass,
   focus = true
 ): string {
-  const id = `${kind}:${path}`;
-  if (!dock.has(id)) {
-    const sibling = dock.api.panels.find((panel) => /^(file|diff):/.test(panel.id));
-    const chat = chats(dock)[0];
-    const place: Placement = sibling
-      ? { position: { referencePanel: sibling.id, direction: 'within' } }
-      : chat && screen === 'desktop'
-        ? { position: { referencePanel: chat, direction: 'right' } }
-        : placement(dock, 'center', screen);
-    dock.open({
-      id,
+  return openBeside(
+    dock,
+    {
+      id: `${kind}:${path}`,
       component: kind,
       title: documents[kind].title(path),
       params: { path },
-      inactive: !focus,
-      ...place,
-    });
-  }
-  if (focus) dock.focusPanel(id);
-  else dock.reveal(id);
-  return id;
+    },
+    screen,
+    focus
+  );
+}
+
+export const guestFileComponent = 'guest-file';
+
+export function openGuestFile(
+  dock: SliccDock,
+  { folder, path }: { folder: string; path: string },
+  screen: ScreenClass
+): string {
+  return openBeside(
+    dock,
+    {
+      id: `${guestFileComponent}:${JSON.stringify([folder, path])}`,
+      component: guestFileComponent,
+      title: `${shownLabel(basename(path))} (guest)`,
+      params: { folder, path },
+    },
+    screen,
+    true
+  );
 }
 
 export function terminalPanel(terminal: string): string {
