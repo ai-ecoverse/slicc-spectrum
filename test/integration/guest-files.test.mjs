@@ -624,9 +624,16 @@ test('a guest’s own folder says that hidden files at its top aren’t listed',
 
 const outside = 'This folder is linked from outside SLICC. Accepting changes the real files there.';
 
-test('a destination linked from outside SLICC says so, in the opened file and before Accept all', async (t) => {
+test('a destination linked from outside SLICC says so in the list, the opened file and before Accept all', async (t) => {
   const page = await open(t, 'linked');
   await page.until(() => window.model.files.mounts?.().includes('/mnt/harbor'));
+  await page.until(() => !!window.list().querySelector('[data-linked]'));
+  assert.equal(
+    await page.evaluate(() =>
+      window.tidy(window.list().querySelector('[data-linked]').textContent)
+    ),
+    outside
+  );
   await openFile(page, 'src/lib/tides.ts');
   assert.deepEqual(
     await page.evaluate(() => [
@@ -646,7 +653,10 @@ test('a destination linked from outside SLICC says so, in the opened file and be
     void window.model.files.eject('/mnt/harbor');
     return true;
   });
-  await page.until(() => window.said('[data-fact=linked]') === null);
+  await page.until(
+    () =>
+      window.said('[data-fact=linked]') === null && !window.list().querySelector('[data-linked]')
+  );
   assert.deepEqual(page.errors, []);
 });
 
@@ -668,7 +678,8 @@ for (const [into, path, inFile, inQuestion] of [
       async (into, path) => {
         await window.model.files.attach('/mnt/harbor', '/Users/you/harbor', { 'pier.md': 'pier' });
         const changes = [path, 'other.md'].map((at) => window.change(at, { handle: 'h' }));
-        return window.use([window.folder(changes, { into })], {
+        const copy = window.folder(changes, { id: 'f2', path: into, into });
+        return window.use([window.folder(changes, { into }), copy], {
           [path]: { version: 'v1', before: 'a\n', after: 'b\n', handle: 'h' },
         });
       },
@@ -676,6 +687,15 @@ for (const [into, path, inFile, inQuestion] of [
       path
     );
     await openFile(page, path);
+    assert.deepEqual(
+      await page.evaluate(() =>
+        ['[data-folder=f1] .place', '[data-folder=f2] .who'].map((place) => {
+          const line = window.list().querySelector(`${place} [data-linked]`);
+          return line ? window.tidy(line.textContent) : null;
+        })
+      ),
+      [inQuestion, inQuestion]
+    );
     assert.equal(await page.evaluate(() => window.said('[data-fact=linked]')), inFile);
     await press(page, () => window.list().querySelector('[data-action=accept-all]'));
     await page.until(() => !!window.asked());
@@ -1679,6 +1699,7 @@ for (const [scenario, path] of [
   ['place', 'docs/plan.md'],
   ['blocked', 'scripts/harbor.env'],
   ['hidden', 'src/lib/ferries.ts'],
+  ['linked', 'src/lib/tides.ts'],
 ]) {
   test(`the panel and an opened file fit a phone: ${scenario}`, async (t) => {
     const page = await open(t, scenario, { width: 420, height: 860 });
@@ -1698,3 +1719,18 @@ for (const [scenario, path] of [
     assert.deepEqual(page.errors, []);
   });
 }
+
+test('the list says nothing about a linked folder when only blocked files would go there', async (t) => {
+  const page = await open(t, 'none');
+  await page.evaluate(async () => {
+    await window.model.files.attach('/mnt/harbor', '/Users/you/harbor', { 'pier.md': 'pier' });
+    const changes = [
+      window.change('harbor/a.md', { blocked: 'link' }),
+      window.change('other.md', { handle: 'h' }),
+    ];
+    return window.use([window.folder(changes, { into: '/mnt' })]);
+  });
+  await page.until(() => !!window.item('other.md'));
+  assert.equal(await page.evaluate(() => !!window.list().querySelector('[data-linked]')), false);
+  assert.deepEqual(page.errors, []);
+});

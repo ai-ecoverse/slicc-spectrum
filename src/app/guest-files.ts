@@ -173,12 +173,15 @@ export class SliccGuestFiles extends ModelElement {
         font-size: var(--swc-font-size-100);
         font-weight: var(--swc-bold-font-weight);
       }
-      .who p,
+      .who [data-of],
       .line,
       .more,
       .hint,
       .where {
         color: var(--swc-neutral-subdued-content-color-default);
+      }
+      .who .linked {
+        margin-block-start: var(--swc-spacing-75);
       }
       .part-head {
         display: flex;
@@ -227,6 +230,7 @@ export class SliccGuestFiles extends ModelElement {
         min-width: 0;
       }
       .told,
+      .linked,
       .why,
       .problem {
         display: flex;
@@ -234,6 +238,7 @@ export class SliccGuestFiles extends ModelElement {
         gap: var(--swc-spacing-75);
       }
       .told swc-icon-info-circle,
+      .linked swc-icon-alert-triangle,
       .why swc-icon-alert-triangle,
       .problem swc-icon-alert-diamond {
         flex: none;
@@ -310,6 +315,7 @@ export class SliccGuestFiles extends ModelElement {
     const update = () => this.requestUpdate();
     return [
       ...(model.guestFolders ? [model.guestFolders.on('folders', update)] : []),
+      model.files.on('mounts', update),
       ...onWatch(model, update),
     ];
   }
@@ -387,13 +393,26 @@ export class SliccGuestFiles extends ModelElement {
     const rest = folder.files.filter((file) => sectionOf(file) === 'rest');
     const picked = rest.filter((file) => file.handle);
     const left = rest.filter((file) => !file.handle && !file.blocked).length;
-    const outside = linked(this.model, folder.into as string)
-      ? linkedLine
-      : picked.some((file) => linked(this.model, placed(folder, file.path)))
-        ? partlyLinkedLine
-        : '';
-    if (await confirm(acceptQuestion(folder, picked, left, outside)))
+    if (await confirm(acceptQuestion(folder, picked, left, this.#outside(folder, picked))))
       await this.#answer('accept', folder, picked);
+  }
+
+  #outside(folder: FolderView, picked: readonly FileView[]): string {
+    if (folder.into === null) return '';
+    if (linked(this.model, folder.into)) return linkedLine;
+    return picked.some((file) => linked(this.model, placed(folder, file.path)))
+      ? partlyLinkedLine
+      : '';
+  }
+
+  #linked(folder: FolderView): TemplateResult | typeof nothing {
+    const line = this.#outside(
+      folder,
+      folder.files.filter((file) => !file.blocked)
+    );
+    return line
+      ? html`<p class="linked" data-linked><swc-icon-alert-triangle size="s" aria-hidden="true"></swc-icon-alert-triangle><span>${line}</span></p>`
+      : nothing;
   }
 
   #draft(folder: FolderView, value: string | null): void {
@@ -448,6 +467,7 @@ export class SliccGuestFiles extends ModelElement {
     if (into !== null && (draft === undefined || !placeable))
       return html`<div class="place" data-place=${into}>
         <div class="set"><span>Accepted files go to ${name(into)}</span>${placeable ? html`<swc-action-button size="s" quiet data-action="change-place" accessible-label="Change where accepted files go" @click=${() => this.#draft(folder, into)}>Change</swc-action-button>` : nothing}</div>
+        ${this.#linked(folder)}
       </div>`;
     const first = html`<p class="line" data-first>${placeable ? 'Choose a folder first. Until then you can open and read these files, but not accept them.' : 'These files can’t be accepted yet, because they have no folder to go to.'}</p>`;
     if (!placeable) return first;
@@ -460,6 +480,7 @@ export class SliccGuestFiles extends ModelElement {
           <swc-button size="s" variant="accent" data-action="place" ?pending=${pending} @click=${() => this.#place(folder)}>Use folder</swc-button>
           ${into === null ? nothing : html`<swc-button size="s" variant="secondary" fill-style="outline" data-action="cancel-place" ?disabled=${pending} @click=${() => this.#draft(folder, null)}>Cancel</swc-button>`}
         </div>
+        ${this.#linked(folder)}
       </div>
       ${into === null ? first : nothing}`;
   }
@@ -551,6 +572,7 @@ export class SliccGuestFiles extends ModelElement {
       <div class="who">
         <h3 data-guest>${name(folder.guest)}</h3>
         <p data-of>${path === null ? 'Their own folder' : html`Copy of ${name(path)}`}</p>
+        ${shown && path !== null ? this.#linked(folder) : nothing}
       </div>
       ${this.#state(folder)}
       ${shown ? this.#placing(folder) : nothing}
