@@ -33,6 +33,20 @@ export {
   guestTranscript,
   otherGuest,
 } from './dummy/guest.ts';
+export type {
+  GuestFileDraft,
+  GuestFilesCall,
+  GuestFilesScenario,
+} from './dummy/guest-files.ts';
+export {
+  DummyGuestFiles,
+  guestDestination,
+  guestFilesChanged,
+  guestFilesLost,
+  guestFilesRefused,
+  guestPlaceRefused,
+  linkedDestination,
+} from './dummy/guest-files.ts';
 export type { GuestsScenario } from './dummy/guests.ts';
 export {
   DummyGuests,

@@ -17,12 +17,14 @@ export const controlStyles = css`
   }
 `;
 
-export type CommandDisplayOptions = { emoji?: boolean };
+export type CommandDisplayOptions = { emoji?: boolean; spaces?: boolean };
 
 const strict = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/u;
 const soft = /(?![\u200D\uFE0E\uFE0F])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/u;
-const pattern = (options: CommandDisplayOptions = {}) => (options.emoji ? soft : strict);
-const notation = (char: string) =>
+const spaced = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029\u2800]|(?! )\p{Zs}/u;
+const pattern = ({ emoji, spaces }: CommandDisplayOptions = {}) =>
+  spaces ? spaced : emoji ? soft : strict;
+export const notation = (char: string) =>
   `U+${(char.codePointAt(0) as number).toString(16).toUpperCase().padStart(4, '0')}`;
 const names: Record<string, [string, string]> = {
   '\r': ['carriage return', 'CR'],
@@ -30,6 +32,11 @@ const names: Record<string, [string, string]> = {
   '\t': ['tab', 'TAB'],
   '\x7f': ['delete', 'DEL'],
 };
+
+export function charLabel(char: string): string {
+  const code = notation(char);
+  return names[char] ? `${names[char][0]} (${code})` : code;
+}
 
 export function displayCommand(command: string, options: CommandDisplayOptions = {}): string {
   const controls = pattern(options);
@@ -50,10 +57,10 @@ export function commandText(
   return command.split(new RegExp(`(${controls.source})`, 'gu')).map((part) => {
     if (!controls.test(part)) return part;
     const code = notation(part);
-    const [name, short] = names[part] ?? [code, ''];
-    const label = short ? `${name} (${code})` : code;
+    const short = names[part]?.[1] ?? '';
+    const label = charLabel(part);
     const extra = (part.codePointAt(0) as number) < 0x20 ? short || code : short;
-    return html`<span class="control" role="img" aria-label=${label} title=${label} data-label=${extra}>${displayCommand(part).trimEnd()}</span>${part === '\n' && multiline ? '\n' : ''}`;
+    return html`<span class="control" role="img" aria-label=${label} title=${label} data-label=${extra}>${displayCommand(part, options).trimEnd()}</span>${part === '\n' && multiline ? '\n' : ''}`;
   });
 }
 
