@@ -44,11 +44,20 @@ interface Shown {
   mark: number;
 }
 
+interface Where {
+  folder: FolderView;
+  file: FileView;
+}
+
 interface Done {
   kind: 'accepted' | 'deleted' | 'discarded';
   versions: readonly (string | null)[];
+  into: string | null;
   at: string;
 }
+
+const answers = (done: Done, { folder, file }: Where): boolean =>
+  done.into === folder.into && done.versions.includes(file.version);
 
 type Unshown = LookView['problem'] | 'too-long' | null;
 
@@ -279,7 +288,7 @@ export class SliccGuestFile extends ThemedElement {
     this.focusOn('.scroll');
   }
 
-  #where(): { folder: FolderView; file: FileView } | null {
+  #where(): Where | null {
     const folder = foldersOf(this.model).find(({ id }) => id === this.folder);
     const file = folder?.files.find(({ path }) => path === this.path);
     return folder && file && answerable(folder) ? { folder, file } : null;
@@ -300,7 +309,7 @@ export class SliccGuestFile extends ThemedElement {
       return;
     }
     const { folder, file } = at;
-    if (this.done?.versions.includes(file.version)) return;
+    if (this.done && answers(this.done, at)) return;
     const { version, handle, blocked, status, look } = file;
     const asked = JSON.stringify([version, folder.into, handle, blocked, status, look]);
     if (asked === this.#asked) return;
@@ -417,6 +426,7 @@ export class SliccGuestFile extends ThemedElement {
     await this.#answer('accept', () => port.accept?.(this.folder, items), {
       kind: effectOf(file, shown.look) === 'deleted' ? 'deleted' : 'accepted',
       versions: [shown.look.version, file.version],
+      into: folder.into,
       at: placed(folder, file.path),
     });
   }
@@ -430,6 +440,7 @@ export class SliccGuestFile extends ThemedElement {
     await this.#answer('discard', () => port.discard?.(this.folder, items), {
       kind: 'discarded',
       versions: [version, at.file.version],
+      into: at.folder.into,
       at: '',
     });
   }
@@ -447,13 +458,15 @@ export class SliccGuestFile extends ThemedElement {
     try {
       const [failed] = failures((await send()) ?? { failed: [] });
       if (!here()) return;
+      const now = this.#where();
       if (failed) {
         this.refused = failed.why;
         void this.load();
       } else {
+        if (kind === 'discard') this.#told.value = 'said';
+        if (now && !answers(done, now)) return;
         this.done = done;
         this.shown = null;
-        if (kind === 'discard') this.#told.value = 'said';
         if ((this.renderRoot as ShadowRoot).activeElement)
           void this.updateComplete.then(() => this.focusOn('.scroll'));
       }
@@ -596,7 +609,7 @@ export class SliccGuestFile extends ThemedElement {
     </div>`;
   }
 
-  #content(at: { folder: FolderView; file: FileView } | null): TemplateResult {
+  #content(at: Where | null): TemplateResult {
     if (this.done) return this.#result(this.done);
     if (!at)
       return html`<div class="facts" role="status" data-gone><p>This file isn’t waiting any more. The guest removed it, or it was answered somewhere else.</p></div>`;

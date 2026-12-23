@@ -1293,6 +1293,101 @@ test('an Accept that is refused because the file changed loads it again', async 
   assert.deepEqual(page.errors, []);
 });
 
+for (const action of ['accept', 'discard']) {
+  test(`a new version that comes while ${action} is on its way stays open and can be answered`, async (t) => {
+    const page = await open(t, 'none');
+    await page.evaluate(() => {
+      window.use([window.folder([window.change('run.sh', { look: 'runs' })])], {
+        'run.sh': { version: 'v1', before: null, after: 'one\n', handle: 'h1' },
+      });
+      window.model.guestFolders.answer = () =>
+        new Promise((resolve) => {
+          window.finish = () => {
+            resolve({ failed: [] });
+            return true;
+          };
+        });
+      return true;
+    });
+    await openFile(page, 'run.sh');
+    await ready(page);
+    await inFile(page, `[data-action=${action}]`);
+    await page.until((action) => window.calls(action).length === 1, action);
+    await page.evaluate(() => {
+      const port = window.model.guestFolders;
+      port.folders = [window.folder([window.change('run.sh', { look: 'runs', version: 'v2' })])];
+      port.looks['run.sh'] = { version: 'v2', before: null, after: 'two\n', handle: 'h2' };
+      port.emit();
+      return true;
+    });
+    await page.until(() => window.lines('change-addition')[0]?.startsWith('two'));
+    await page.evaluate(() => window.finish());
+    await page.until(
+      (action) => !window.file().querySelector(`[data-action=${action}]`)?.hasAttribute('pending'),
+      action
+    );
+    await wait(100);
+    assert.deepEqual(
+      await page.evaluate(() => [
+        window.said('[data-done]'),
+        window.lines('change-addition').map((line) => line.trim()),
+        !!window.said('[data-fact=changed]'),
+      ]),
+      [null, ['two'], true]
+    );
+    await ready(page);
+    await inFile(page, '[data-action=accept]');
+    await page.until(
+      (count) => window.calls('accept').length === count,
+      action === 'accept' ? 2 : 1
+    );
+    assert.deepEqual((await page.evaluate(() => window.calls('accept'))).at(-1), [
+      'f1',
+      [{ path: 'run.sh', handle: 'h2' }],
+    ]);
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test('an accepted file that waits again for another folder can be answered again', async (t) => {
+  const page = await open(t, 'none');
+  await page.evaluate(() =>
+    window.use([window.folder([window.change('run.sh', { look: 'runs' })])], {
+      'run.sh': { version: 'v1', before: null, after: 'one\n', handle: 'h1' },
+    })
+  );
+  await openFile(page, 'run.sh');
+  await ready(page);
+  await inFile(page, '[data-action=accept]');
+  await page.until(() => !!window.said('[data-done=accepted]'));
+  await page.evaluate(() => {
+    const port = window.model.guestFolders;
+    port.folders = [window.folder([])];
+    port.emit();
+    return true;
+  });
+  await page.until(() => !window.item('run.sh'));
+  assert.equal(await page.evaluate(() => !!window.said('[data-done=accepted]')), true);
+  await page.evaluate(() => {
+    const port = window.model.guestFolders;
+    const change = window.change('run.sh', { look: 'runs', status: 'added' });
+    port.folders = [window.folder([change], { into: '/workspace/pier' })];
+    port.looks['run.sh'] = { version: 'v1', before: null, after: 'one\n', handle: 'h2' };
+    port.emit();
+    return true;
+  });
+  await page.within(
+    5000,
+    () =>
+      window.said('[data-fact=place]') === 'Accepting this makes a new file: /workspace/pier/run.sh'
+  );
+  await ready(page);
+  await inFile(page, '[data-action=accept]');
+  await page.until(() => window.calls('accept').length === 2);
+  assert.equal((await page.evaluate(() => window.calls('accept')))[1][1][0].handle, 'h2');
+  assert.deepEqual(page.errors, []);
+});
+
 test('an accepted file says where it is now and opens there; a discarded one can come back', async (t) => {
   const page = await open(t, 'on');
   await openFile(page, 'skills/tide-tables/SKILL.md');
