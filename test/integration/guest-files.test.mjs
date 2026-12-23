@@ -1174,6 +1174,7 @@ test('a file that changes while it is open loads again, says so, and has to be r
   });
   await openFile(page, 'run.sh');
   await page.until(() => window.lines('change-addition').length === 200);
+  await page.until(() => !!window.said('[data-allow-hint]'));
   await page.evaluate(() => window.toEnd());
   await ready(page);
   assert.equal(await page.evaluate(() => window.said('[data-fact=changed]')), null);
