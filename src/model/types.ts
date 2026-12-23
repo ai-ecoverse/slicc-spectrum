@@ -2074,6 +2074,64 @@ export interface GuestPort extends Subscribable<GuestEvents> {
   revoke(id: string): Promise<void>;
   unavailable?(): string | null;
   gates?(): GuestGateChoices;
+  fromInvite?(): boolean;
+}
+
+export type GuestFolderState = 'copying' | 'ready' | 'failed' | 'kept';
+
+export type GuestFileLook = 'steers' | 'runs';
+
+export type GuestFileBlock =
+  'owner-changed' | 'link' | 'special' | 'git' | 'name' | 'clash' | 'large' | 'unreadable';
+
+export interface GuestChange {
+  path: string;
+  status: ChangeStatus;
+  size: number;
+  version: string;
+  look: GuestFileLook | null;
+  blocked?: GuestFileBlock;
+  handle?: string;
+}
+
+export interface GuestFolder {
+  id: string;
+  seat: { id: string; label: string; agentId: string; ended: number | null };
+  path: string | null;
+  into: string | null;
+  state: GuestFolderState;
+  progress?: { done: number; total: number };
+  note?: string;
+  behind?: number;
+  until?: number;
+  changes: readonly GuestChange[];
+  more?: { steers: number; runs: number; rest: number };
+}
+
+export interface GuestFileLooked {
+  version: string;
+  before: string | null;
+  after: string | null;
+  handle?: string;
+  problem?: 'too-large' | 'not-text' | 'locked';
+  executable?: { before: boolean; after: boolean };
+  redacted?: true;
+}
+
+export interface GuestFilesOutcome {
+  failed: { path: string; why: string }[];
+}
+
+export interface GuestFoldersEvents {
+  folders: readonly GuestFolder[];
+}
+
+export interface GuestFoldersPort extends Subscribable<GuestFoldersEvents> {
+  list(): readonly GuestFolder[];
+  look(id: string, path: string): Promise<GuestFileLooked>;
+  accept?(id: string, items: { path: string; handle: string }[]): Promise<GuestFilesOutcome>;
+  discard?(id: string, items: { path: string; version: string }[]): Promise<GuestFilesOutcome>;
+  place?(id: string, into: string): Promise<void>;
 }
 
 export type SupportState =
@@ -2208,6 +2266,7 @@ export interface SliccModel {
   follow?: FollowPort;
   vault?: VaultPort;
   guests?: GuestPort;
+  guestFolders?: GuestFoldersPort;
   seat?: Seat;
   support?: SupportPort;
   previews?: PreviewPort;

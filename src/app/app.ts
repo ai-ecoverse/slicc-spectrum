@@ -13,6 +13,7 @@ import { Dips, dipType } from './dips.ts';
 import { followPage, terminalsAllowed, watchOnly } from './follow.ts';
 import { defaultFontBase, defaultVariableFont, installFonts } from './fonts.ts';
 import { deleteCone } from './freezer.ts';
+import { waitingFiles } from './guest-files-view.ts';
 import { keep } from './keep.ts';
 import { settleModels } from './models.ts';
 import { agentTitle, untitled, watchTitles } from './names.ts';
@@ -28,8 +29,10 @@ import {
   defaultLayout,
   documents,
   dropPlacement,
+  guestFileComponent,
   openChat,
   openDocument,
+  openGuestFile,
   openSprinkle,
   openSurface,
   openTerminal,
@@ -63,6 +66,10 @@ function railIcon(icon: string): TemplateResult {
 
 export function changeCount(count: number): string {
   return `${count} ${count === 1 ? 'change' : 'changes'}`;
+}
+
+export function guestFileCount(count: number): string {
+  return `${count} guest ${count === 1 ? 'file' : 'files'}`;
 }
 
 export const allAgents = 'slicc:all-agents';
@@ -509,6 +516,7 @@ export class SliccApp extends ThemedElement {
       model.browser.on('tabs', update),
       this.dips.on('change', update),
       ...(model.updates ? [model.updates.on('items', update)] : []),
+      ...(model.guestFolders ? [model.guestFolders.on('folders', update)] : []),
       ...(model.network ? [model.network.on('network', update)] : []),
       ...(model.tabs ? [model.tabs.on('tabs', update)] : []),
       ...(model.support
@@ -728,6 +736,12 @@ export class SliccApp extends ThemedElement {
       ...(this.#offers('chat')
         ? { chat: (params: PanelParams) => create('slicc-chat', model, params) }
         : {}),
+      ...(this.#available(model).some((item) => item.id === 'guest-files')
+        ? {
+            [guestFileComponent]: (params: PanelParams) =>
+              create('slicc-guest-file', model, params),
+          }
+        : {}),
       sprinkle: (params) => create('slicc-sprinkle', model, params),
     };
   }
@@ -742,6 +756,9 @@ export class SliccApp extends ThemedElement {
     if (!model.network && !model.guests && dock.has('network')) dock.close('network');
     if (!model.approvals?.history && dock.has('approvals')) dock.close('approvals');
     if (!model.support && dock.has('support')) dock.close('support');
+    if (!model.guestFolders)
+      for (const { id } of dock.api.panels)
+        if (id === 'guest-files' || id.startsWith(`${guestFileComponent}:`)) dock.close(id);
     this.#prune();
     const agent = this.#active();
     if (agent && this.#offers('chat')) openChat(dock, agent, this.screen, false, false);
@@ -1041,17 +1058,17 @@ export class SliccApp extends ThemedElement {
   }
 
   #railButton(item: Surface, side: string): TemplateResult {
-    const changes = item.id === 'changes' ? this.#changes() : 0;
+    const { count, words } = this.#waiting([item]);
     const driven =
       item.id === 'browser' && !!this.model?.browser.list().some((tab) => tab.controlled);
     const visible = shown(this.dock, item.id);
     const label = `${visible ? `${item.title}, shown` : `Open ${item.title}`}${
-      changes ? `, ${changeCount(changes)}` : driven ? ', a tab is in use' : ''
+      count ? `, ${words}` : driven ? ', a tab is in use' : ''
     }`;
     const button = staticHtml`<swc-action-button id=${`rail-${item.id}`} class=${visible ? 'selected' : ''} quiet size="m" accessible-label=${label} data-surface=${item.id} data-cone=${ifDefined(item.cone)} ?data-visible=${visible} @click=${(event: PointerEvent) => this.#railClick(event, item.id)}>${railIcon(item.icon)}</swc-action-button>`;
     const tooltip = html`<swc-tooltip for=${`rail-${item.id}`} placement=${{ left: 'end', right: 'start', bottom: 'top' }[side]}>${item.title}</swc-tooltip>`;
-    return changes
-      ? html`<span class="badged">${button}<swc-badge size="s" variant="neutral" aria-hidden="true" data-count=${changes}>${changes}</swc-badge></span>${tooltip}`
+    return count
+      ? html`<span class="badged">${button}<swc-badge size="s" variant="neutral" aria-hidden="true" data-count=${count}>${count}</swc-badge></span>${tooltip}`
       : driven
         ? html`<span class="badged">${button}<span class="dot" data-driven aria-hidden="true"></span></span>${tooltip}`
         : html`${button}${tooltip}`;
@@ -1066,16 +1083,28 @@ export class SliccApp extends ThemedElement {
     return port && !port.unavailable?.() ? port.changes().length : 0;
   }
 
+  #waiting(items: readonly Surface[]): { count: number; words: string } {
+    const has = (id: string) => items.some((item) => item.id === id);
+    const changes = has('changes') ? this.#changes() : 0;
+    const files = has('guest-files') ? waitingFiles(this.model) : 0;
+    return {
+      count: changes + files,
+      words: [changes ? changeCount(changes) : '', files ? guestFileCount(files) : '']
+        .filter(Boolean)
+        .join(', '),
+    };
+  }
+
   #more(items: readonly Surface[], placement: string): TemplateResult | typeof nothing {
     if (!items.length) return nothing;
-    const changes = items.some((item) => item.id === 'changes') ? this.#changes() : 0;
-    const label = changes ? `More panels, ${changeCount(changes)}` : 'More panels';
+    const { count, words } = this.#waiting(items);
+    const label = count ? `More panels, ${words}` : 'More panels';
     const menu = staticHtml`<sp-action-menu quiet size="m" label=${label} placement=${placement} @change=${(event: Event) => this.show((event.target as HTMLElement & { value: string }).value)}>
       <swc-icon-more slot="icon"></swc-icon-more>
       ${items.map((item) => staticHtml`<sp-menu-item value=${item.id}>${railIcon(item.icon)}${item.title}</sp-menu-item>`)}
     </sp-action-menu>`;
-    return changes
-      ? html`<span class="badged">${menu}<swc-badge size="s" variant="neutral" aria-hidden="true">${changes}</swc-badge></span>`
+    return count
+      ? html`<span class="badged">${menu}<swc-badge size="s" variant="neutral" aria-hidden="true">${count}</swc-badge></span>`
       : menu;
   }
 
@@ -1139,6 +1168,12 @@ export class SliccApp extends ThemedElement {
     event.stopPropagation();
     this.open(kind, (event as CustomEvent<{ path: string }>).detail.path);
   }
+
+  #openGuestFile = (event: Event): void => {
+    event.stopPropagation();
+    const { detail } = event as CustomEvent<{ folder: string; path: string }>;
+    openGuestFile(this.dock, detail, this.screen);
+  };
 
   toggleColor(): void {
     this.model?.settings.update({ color: this.color === 'dark' ? 'light' : 'dark' });
@@ -1232,6 +1267,7 @@ export class SliccApp extends ThemedElement {
         (item.id !== 'network' || model?.network || model?.guests) &&
         (item.id !== 'approvals' || model?.approvals?.history) &&
         (item.id !== 'support' || model?.support) &&
+        (item.id !== 'guest-files' || model?.guestFolders) &&
         (item.id !== 'terminal' || terminals)
     );
   }
@@ -1393,6 +1429,7 @@ export class SliccApp extends ThemedElement {
             @detach-sprinkle=${(event: Event) => this.#detach((event as CustomEvent<{ id: string }>).detail.id, null, true)}
             @open-file=${(event: Event) => this.#request('file', event)}
             @open-diff=${(event: Event) => this.#request('diff', event)}
+            @open-guest-file=${this.#openGuestFile}
             @new-terminal=${() => this.newTerminal()}
             @show-surface=${this.#showSurface}
             @offers-surface=${this.#offersSurface}

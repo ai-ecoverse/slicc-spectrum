@@ -14,6 +14,8 @@ import { SliccFiles, SliccFileView } from './app/files.ts';
 import { SliccFollow } from './app/follow.ts';
 import { SliccFreezer } from './app/freezer.ts';
 import { SliccFreezerImport } from './app/freezer-import.ts';
+import { SliccGuestFile } from './app/guest-file.ts';
+import { SliccGuestFiles } from './app/guest-files.ts';
 import { SliccGuestInvite } from './app/guests.ts';
 import { SliccLinkCard } from './app/link-card.ts';
 import { SliccLive } from './app/live.ts';
@@ -85,6 +87,8 @@ export {
   SliccFileView,
   SliccFollow,
   SliccFreezerImport,
+  SliccGuestFile,
+  SliccGuestFiles,
   SliccGuestInvite,
   SliccLive,
   SliccNetwork,
@@ -134,6 +138,8 @@ const elements: Record<string, CustomElementConstructor> = {
   'slicc-value-request': SliccValueRequest,
   'slicc-confirm': SliccConfirm,
   'slicc-prompt': SliccPrompt,
+  'slicc-guest-file': SliccGuestFile,
+  'slicc-guest-files': SliccGuestFiles,
   'slicc-guest-invite': SliccGuestInvite,
   'slicc-link-card': SliccLinkCard,
   'slicc-app': SliccApp,

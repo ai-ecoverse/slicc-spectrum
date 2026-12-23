@@ -8,7 +8,7 @@ import type {
 } from '../model/types.ts';
 import type { Clock } from './clock.ts';
 
-export type GuestsScenario = 'on' | 'none' | 'unavailable' | 'fail' | 'policy';
+export type GuestsScenario = 'on' | 'none' | 'unavailable' | 'fail' | 'policy' | 'from-invite';
 
 const hour = 3_600_000;
 const day = 24 * hour;
@@ -75,6 +75,10 @@ export class DummyGuests extends Emitter<GuestEvents> implements GuestPort {
 
   unavailable(): string | null {
     return this.scenario === 'unavailable' ? guestsUnavailable : null;
+  }
+
+  fromInvite(): boolean {
+    return this.scenario === 'from-invite';
   }
 
   setScenario(scenario: GuestsScenario): void {

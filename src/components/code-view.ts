@@ -1,4 +1,11 @@
-import { File, FileDiff } from '@pierre/diffs';
+import {
+  File,
+  type FileContents,
+  FileDiff,
+  type FileDiffMetadata,
+  parseDiffFromFile,
+  processFile,
+} from '@pierre/diffs';
 import css from './code.css';
 import { codeThemes } from './code-theme.ts';
 import { adoptStyles } from './sheets.ts';
@@ -114,10 +121,73 @@ export class SliccCodeView extends PierreView {
 
 export type DiffStyle = 'unified' | 'split';
 
+export interface DiffMark {
+  text: string;
+  label: string;
+}
+
+export type DiffDrawn = 'pending' | 'drawn' | 'too-long' | 'failed';
+
+export const diffLineLimit = 20_000;
+
+const searchLimits = { preferredDiffLib: 'jsdiff' as const, maxEditLength: 4000, timeout: 1000 };
+
+const markCss = `
+  .mark {
+    unicode-bidi: isolate;
+    padding-inline: var(--swc-spacing-50);
+    border-radius: var(--swc-corner-radius-75);
+    background: var(--swc-gray-300);
+    color: var(--swc-gray-900);
+    font-weight: var(--swc-bold-font-weight);
+  }
+`;
+
+function signed(text: string, sign: '-' | '+'): { lines: string; count: number } {
+  if (!text) return { lines: '', count: 0 };
+  const open = !text.endsWith('\n');
+  const lines = (open ? text : text.slice(0, -1)).split('\n');
+  const end = open ? '\\ No newline at end of file\n' : '';
+  return { lines: `${sign}${lines.join(`\n${sign}`)}\n${end}`, count: lines.length };
+}
+
+function replaced(oldFile: FileContents, newFile: FileContents): FileDiffMetadata {
+  const old = signed(oldFile.contents, '-');
+  const next = signed(newFile.contents, '+');
+  const head = `--- ${oldFile.name}\n+++ ${newFile.name}\n@@ -1,${old.count} +1,${next.count} @@\n`;
+  return processFile(`${head}${old.lines}${next.lines}`, {
+    oldFile,
+    newFile,
+    disableLineMatching: true,
+    throwOnError: true,
+  }) as FileDiffMetadata;
+}
+
+function wholeDiff(
+  oldFile: FileContents | null,
+  newFile: FileContents | null
+): FileDiffMetadata | null {
+  if (!oldFile || !newFile) {
+    const { contents } = (oldFile ?? newFile) as FileContents;
+    return contents.split('\n', diffLineLimit + 2).length > diffLineLimit + 1
+      ? null
+      : parseDiffFromFile(oldFile as null, newFile as FileContents);
+  }
+  let diff: FileDiffMetadata;
+  try {
+    diff = parseDiffFromFile(oldFile, newFile, searchLimits, true);
+  } catch {
+    diff = replaced(oldFile, newFile);
+  }
+  const shown = diff.hunks.reduce((sum, hunk) => sum + hunk.unifiedLineCount, 0);
+  return shown > diffLineLimit ? null : diff;
+}
+
 export class SliccDiffView extends PierreView {
-  static observedAttributes = [...PierreView.observedAttributes, 'diff-style'];
+  static observedAttributes = [...PierreView.observedAttributes, 'diff-style', 'whole'];
   #before: string | null = null;
   #after: string | null = null;
+  #marks: ReadonlyMap<string, DiffMark> = new Map();
 
   get oldText(): string | null {
     return this.#before;
@@ -139,6 +209,24 @@ export class SliccDiffView extends PierreView {
     this.refresh();
   }
 
+  get marks(): ReadonlyMap<string, DiffMark> {
+    return this.#marks;
+  }
+
+  set marks(value: ReadonlyMap<string, DiffMark>) {
+    if (value === this.#marks) return;
+    this.#marks = value;
+    this.refresh();
+  }
+
+  get whole(): boolean {
+    return this.hasAttribute('whole');
+  }
+
+  set whole(value: boolean) {
+    this.toggleAttribute('whole', value);
+  }
+
   get diffStyle(): DiffStyle {
     return this.getAttribute('diff-style') === 'split' ? 'split' : 'unified';
   }
@@ -147,8 +235,65 @@ export class SliccDiffView extends PierreView {
     this.setAttribute('diff-style', value);
   }
 
+  #tell(state: DiffDrawn): void {
+    this.dispatchEvent(new CustomEvent<DiffDrawn>('diff-drawn', { detail: state }));
+  }
+
+  #mark(root: ShadowRoot): void {
+    if (!this.#marks.size) return;
+    const pattern = new RegExp(`([${[...this.#marks.keys()].join('')}])`, 'u');
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const found: Text[] = [];
+    while (walker.nextNode())
+      if (pattern.test((walker.currentNode as Text).data)) found.push(walker.currentNode as Text);
+    for (const node of found)
+      node.replaceWith(
+        ...node.data.split(pattern).map((part) => {
+          const mark = this.#marks.get(part);
+          if (!mark) return part;
+          const chip = document.createElement('span');
+          chip.className = 'mark';
+          chip.setAttribute('role', 'img');
+          chip.setAttribute('aria-label', mark.label);
+          chip.title = mark.label;
+          chip.textContent = mark.text;
+          return chip;
+        })
+      );
+  }
+
+  #whole(container: HTMLElement): Viewer | null {
+    const file = (contents: string | null) =>
+      contents === null ? null : { name: this.path, contents };
+    this.#tell('pending');
+    const viewer = new FileDiff({
+      ...this.options(),
+      diffStyle: this.diffStyle,
+      hunkSeparators: 'line-info',
+      overflow: 'wrap',
+      tokenizeMaxLineLength: 0,
+      disableErrorHandling: true,
+      unsafeCSS: markCss,
+      onPostRender: (node, _instance, phase) => {
+        if (phase === 'unmount') return;
+        this.#mark(node.shadowRoot as ShadowRoot);
+        this.#tell('drawn');
+      },
+    });
+    try {
+      const fileDiff = wholeDiff(file(this.#before), file(this.#after));
+      if (fileDiff) viewer.render({ fileDiff, containerWrapper: container });
+      else this.#tell('too-long');
+    } catch (error) {
+      console.error(error);
+      this.#tell('failed');
+    }
+    return viewer;
+  }
+
   protected draw(container: HTMLElement): Viewer | null {
     if (this.#before === null && this.#after === null) return this.empty(container, 'No changes');
+    if (this.whole) return this.#whole(container);
     const viewer = new FileDiff({
       ...this.options(),
       diffStyle: this.diffStyle,
