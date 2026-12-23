@@ -1012,10 +1012,11 @@ test('Update all stays at the bottom, runs every offered update and nothing else
       return [
         window.all().textContent.trim(),
         Math.round(element.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom),
+        getComputedStyle(bar).borderBlockStartWidth,
         bar.getBoundingClientRect().top === top && scroll.scrollTop > 0,
       ];
     }),
-    ['Update all', 0, true]
+    ['Update all', 0, '1px', true]
   );
   await page.evaluate(() => {
     window.all().focus();
@@ -1178,9 +1179,11 @@ test('a ready update shows what’s new for its whole range, and rows without no
       return [
         !details.hidden,
         window.inUpdates('[data-id=kernel] [data-action=whats-new]').textContent.trim(),
+        details.getAttribute('role'),
+        details.getAttribute('aria-label'),
       ];
     }),
-    [false, 'What’s new']
+    [false, 'What’s new', 'region', 'Kernel: what’s new']
   );
   await page.evaluate(() => {
     window.inUpdates('[data-id=kernel] [data-action=whats-new]').click();

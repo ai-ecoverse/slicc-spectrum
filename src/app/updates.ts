@@ -566,6 +566,7 @@ export class SliccUpdates extends ModelElement {
       }
       .all {
         display: flex;
+        border-block-start: var(--swc-border-width-100) solid var(--swc-gray-200);
         padding: var(--swc-spacing-75) var(--swc-spacing-100);
       }
       .page {
@@ -1328,7 +1329,7 @@ export class SliccUpdates extends ModelElement {
   ): TemplateResult | typeof nothing {
     if (!entries.length) return nothing;
     const [newest, ...older] = entries;
-    return html`<div class="releases" id=${key} data-releases ?hidden=${!this.#logs.has(key)}>
+    return html`<div class="releases" role="region" aria-label=${`${label}: what’s new`} id=${key} data-releases ?hidden=${!this.#logs.has(key)}>
       <div class="release" data-version=${newest.release.version} data-newest>
         <p class="title" role="heading" aria-level=${level}>${this.#title(newest, label)}</p>
         ${this.#notes(newest, label, level)}
