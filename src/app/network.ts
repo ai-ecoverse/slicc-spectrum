@@ -46,7 +46,11 @@ import { ModelElement } from './base.ts';
 import { type ConfirmOptions, confirm, focusField } from './confirm.ts';
 import { chevron, disclosureStyles } from './disclosure.ts';
 import { failure } from './files.ts';
+import { onWatch } from './follow.ts';
 import { ago } from './freezer.ts';
+import { changesIn } from './guest-files-view.ts';
+import { shareFolder } from './guest-share.ts';
+import { copiesOf, sharePort, shares } from './guest-share-view.ts';
 import { guestCones, guestExpiry, invite, pendingLabel } from './guests.ts';
 import { qrCode } from './qr.ts';
 import { command, copyText, reach, reachStyles } from './reach.ts';
@@ -278,10 +282,13 @@ export function leaderConfirm(leader: Leader): ConfirmOptions {
   };
 }
 
-export function guestConfirm(seat: GuestSeat): ConfirmOptions {
+export function guestConfirm(seat: GuestSeat, kept = false): ConfirmOptions {
+  const body = 'Their link stops working at once. To let them back in, invite them again.';
   return {
     title: `Revoke ${seat.label}?`,
-    body: 'Their link stops working at once. To let them back in, invite them again.',
+    body: kept
+      ? `${body} Changes in their copies of folders that you haven’t accepted are kept for 7 days.`
+      : body,
     action: 'Revoke',
     variant: 'destructive',
   };
@@ -702,8 +709,13 @@ export class SliccNetwork extends ModelElement {
         gap: var(--swc-spacing-75) var(--swc-spacing-200);
         padding: var(--swc-spacing-200) 0;
       }
-      .device > :not(.who, swc-button) {
+      .device > :not(.who, .guest-actions, swc-button) {
         grid-column: 1 / -1;
+      }
+      .guest-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--swc-spacing-100);
       }
       .who {
         display: flex;
@@ -901,6 +913,10 @@ export class SliccNetwork extends ModelElement {
         white-space: nowrap;
       }
       @container (max-width: 480px) {
+        .guest-actions:has(> :nth-child(2)) {
+          grid-column: 1 / -1;
+          order: 1;
+        }
         .page {
           padding: var(--swc-spacing-300);
           gap: var(--swc-spacing-300);
@@ -931,6 +947,7 @@ export class SliccNetwork extends ModelElement {
             model.guests.on('unavailable', (text) => {
               this.guestsOff = text;
             }),
+            ...onWatch(model, update),
           ]
         : []),
     ];
@@ -1666,7 +1683,9 @@ export class SliccNetwork extends ModelElement {
 
   async #revoke(event: Event, port: GuestPort, seat: GuestSeat): Promise<void> {
     const trigger = event.currentTarget as HTMLElement;
-    if (!(await confirm({ ...guestConfirm(seat), trigger }))) return;
+    const kept =
+      shares(this.model) && copiesOf(this.model, seat.id).some((folder) => changesIn(folder) > 0);
+    if (!(await confirm({ ...guestConfirm(seat, kept), trigger }))) return;
     await this.#act(
       `guest:${seat.id}`,
       () => {
@@ -1680,11 +1699,24 @@ export class SliccNetwork extends ModelElement {
   #invite(event: Event, port: GuestPort): void {
     const agent = (this.model as SliccModel).agent;
     void invite({
+      model: this.model as SliccModel,
       port,
       agents: agent.list(),
       active: agent.active(),
       trigger: event.currentTarget as HTMLElement,
     });
+  }
+
+  async #shareFolder(event: Event, seat: GuestSeat): Promise<void> {
+    const model = this.model as SliccModel;
+    if (!(await shareFolder(model, seat, event.currentTarget as HTMLElement))) return;
+    this.dispatchEvent(
+      new CustomEvent('show-surface', {
+        detail: { id: 'guest-files' },
+        bubbles: true,
+        composed: true,
+      })
+    );
   }
 
   #seat(port: GuestPort, seat: GuestSeat, now: number): TemplateResult {
@@ -1696,7 +1728,10 @@ export class SliccNetwork extends ModelElement {
         <swc-status-light size="s" variant=${seat.connected ? 'positive' : 'neutral'}>${seat.connected ? 'Connected' : 'Not connected'}</swc-status-light>
         ${seat.pending > 0 ? html`<swc-badge size="s" variant="notice" subtle data-pending=${seat.pending}><span aria-hidden="true">${seat.pending} waiting</span><span class="sr">${pendingLabel(seat.pending)}</span></swc-badge>` : nothing}
       </div>
-      <swc-button size="s" variant="secondary" fill-style="outline" data-action="revoke-guest" accessible-label=${`Revoke ${seat.label}`} ?pending=${this.busy === action} ?disabled=${this.#waiting(action)} @click=${(event: Event) => this.#revoke(event, port, seat)}>Revoke</swc-button>
+      <div class="guest-actions">
+        ${sharePort(this.model) ? html`<swc-button size="s" variant="secondary" fill-style="outline" data-action="share-folder" accessible-label=${`Share a folder with ${seat.label}`} ?disabled=${this.busy === action} @click=${(event: Event) => this.#shareFolder(event, seat)}>Share a folder</swc-button>` : nothing}
+        <swc-button size="s" variant="secondary" fill-style="outline" data-action="revoke-guest" accessible-label=${`Revoke ${seat.label}`} ?pending=${this.busy === action} ?disabled=${this.#waiting(action)} @click=${(event: Event) => this.#revoke(event, port, seat)}>Revoke</swc-button>
+      </div>
       <span class="where"><span data-seat-cone>on ${cone?.name ?? seat.agentId}</span><span data-expiry>${guestExpiry(seat, now)}</span></span>
       ${
         this.guestError && this.#guestId === seat.id

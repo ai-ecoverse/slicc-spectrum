@@ -215,8 +215,20 @@ function dummyVault(
   return port;
 }
 
-function guestsPort(guests: GuestsScenario | 'off', time: Clock): { guests?: DummyGuests } {
-  return guests === 'off' ? {} : { guests: new DummyGuests(guests, time) };
+function guestPorts(
+  guests: GuestsScenario | 'off',
+  guestFiles: GuestFilesScenario | 'off',
+  time: Clock,
+  files: DummyFiles,
+  vault: DummyVault | undefined
+): { guests?: DummyGuests; guestFolders?: DummyGuestFiles } {
+  const port = guests === 'off' ? undefined : new DummyGuests(guests, time);
+  return {
+    ...(port ? { guests: port } : {}),
+    ...(guestFiles === 'off'
+      ? {}
+      : { guestFolders: new DummyGuestFiles(guestFiles, time, files, vault, port) }),
+  };
 }
 
 function importPort(scenario: ImportScenario | 'off', agent: DummyAgent, time: Clock): void {
@@ -377,10 +389,7 @@ export function createDummyModel({
     ...capturePortsOn,
     ...(follow === 'off' ? {} : { follow: new DummyFollow(follow, time) }),
     ...(vaultPort ? { vault: vaultPort } : {}),
-    ...guestsPort(guests, time),
-    ...(guestFiles === 'off'
-      ? {}
-      : { guestFolders: new DummyGuestFiles(guestFiles, time, files, vaultPort) }),
+    ...guestPorts(guests, guestFiles, time, files, vaultPort),
     ...(support === 'off' ? {} : { support: new DummySupport(support, time) }),
     ...(previews === 'off' ? {} : { previews: new DummyPreviews(time) }),
   };

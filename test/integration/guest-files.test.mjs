@@ -428,6 +428,11 @@ test('a blocked file says why, and can only be discarded', async (t) => {
         'You’ve changed your own file since, so this version can’t be accepted.',
         ['discard'],
       ],
+      [
+        'not-copied',
+        'You have a file with this name that wasn’t copied, so this one can’t be accepted.',
+        ['discard'],
+      ],
       ['link', 'It’s a link to another file or folder, so it can’t be accepted.', ['discard']],
       ['special', 'It isn’t an ordinary file, so it can’t be accepted.', ['discard']],
       ['git', 'It’s part of a .git folder, so it can’t be accepted.', ['discard']],

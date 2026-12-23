@@ -7,11 +7,26 @@ import type {
   GuestFileLooked,
   GuestFilesOutcome,
   GuestFolder,
+  GuestFolderNewer,
+  GuestFolderPick,
+  GuestFolderPreview,
   GuestFoldersEvents,
   GuestFoldersPort,
 } from '../model/types.ts';
 import type { Clock } from './clock.ts';
 import type { DummyFiles } from './files.ts';
+import {
+  guestFolderBusy,
+  guestFolderNote,
+  guestFolderOld,
+  guestFolderReplaced,
+  guestFoldersLocked,
+  guestFolderTaken,
+  newerFixtures,
+  offeredFolders,
+  previewFixture,
+} from './guest-folders.ts';
+import type { DummyGuests } from './guests.ts';
 import type { DummyVault } from './vault.ts';
 
 export type GuestFilesScenario =
@@ -23,6 +38,11 @@ export type GuestFilesScenario =
   | 'failed'
   | 'copying'
   | 'copies'
+  | 'share'
+  | 'share-refused'
+  | 'shared'
+  | 'updating'
+  | 'taken-back'
   | 'linked'
   | 'many'
   | 'refused'
@@ -44,7 +64,16 @@ export interface GuestFileDraft {
 }
 
 export interface GuestFilesCall {
-  method: 'look' | 'accept' | 'discard' | 'place';
+  method:
+    | 'look'
+    | 'accept'
+    | 'discard'
+    | 'place'
+    | 'offered'
+    | 'preview'
+    | 'add'
+    | 'takeBack'
+    | 'update';
   id: string;
   items: readonly object[];
 }
@@ -53,6 +82,7 @@ const day = 24 * 3_600_000;
 
 export const guestDestination = '/workspace/harbor';
 export const linkedDestination = '/mnt/harbor';
+export const linkedFolder = '/mnt/pier';
 
 export const guestFilesRefused = 'Your own file changed after you looked. Open it again.';
 export const guestFilesChanged = 'Mara changed this file in the meantime, so it wasn’t accepted.';
@@ -157,6 +187,13 @@ const removed: GuestFileDraft = {
   after: null,
 };
 
+const skipped: GuestFileDraft = {
+  path: '.env.local',
+  before: null,
+  after: 'HARBOR=porto\n',
+  blocked: 'not-copied',
+};
+
 const overtaken: GuestFileDraft = {
   path: 'src/routes/forecast.ts',
   before: 'export const pages = 1;\n',
@@ -242,16 +279,28 @@ const long: GuestFileDraft[] = [
   { path: 'data/zeros.js', look: 'runs', before: null, after: lines(60_000, () => '0') },
 ];
 
+const changed: GuestFileDraft[] = [
+  ...steering.slice(0, 1),
+  ...running.slice(1),
+  ...ordinary.slice(0, 1),
+  removed,
+  ...ordinary.slice(2),
+];
+
 const copied: Partial<Record<GuestFilesScenario, readonly GuestFileDraft[]>> = {
   copying: [],
-  copies: [
-    ...steering.slice(0, 1),
-    ...running.slice(1),
-    ...ordinary.slice(0, 1),
-    removed,
-    ...ordinary.slice(2),
-  ],
-  blocked: [overtaken],
+  copies: changed,
+  blocked: [overtaken, skipped],
+  shared: [],
+  updating: changed,
+  'taken-back': changed,
+};
+
+const copyStates: Partial<Record<GuestFilesScenario, Partial<GuestFolder>>> = {
+  copying: { state: 'copying', progress: { done: 120, total: 480 } },
+  shared: { note: guestFolderNote },
+  updating: { state: 'updating', progress: { done: 3, total: 8 } },
+  'taken-back': { state: 'kept' },
 };
 
 const drafts: Record<GuestFilesScenario, readonly GuestFileDraft[]> = {
@@ -263,6 +312,11 @@ const drafts: Record<GuestFilesScenario, readonly GuestFileDraft[]> = {
   failed: [],
   copying: [],
   copies: [...steering.slice(1), ...ordinary.slice(1, 2)],
+  share: [],
+  'share-refused': [],
+  shared: [],
+  updating: [],
+  'taken-back': [],
   linked: [...steering, ...running, ...ordinary],
   many,
   refused: [...steering.slice(0, 1), ...ordinary],
@@ -279,7 +333,11 @@ interface Holder {
   folder: Omit<GuestFolder, 'changes' | 'more'>;
   base: string;
   entries: Map<string, Entry>;
+  newer: readonly GuestFolderNewer[];
 }
+
+const nested = (a: string, b: string): boolean =>
+  `${a}/`.startsWith(`${b}/`) || `${b}/`.startsWith(`${a}/`);
 
 const order = (entry: GuestFileDraft): number =>
   entry.look === 'steers' ? 0 : entry.look === 'runs' ? 1 : 2;
@@ -294,10 +352,29 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
   #clock: Clock;
   #files: DummyFiles;
   #vault: DummyVault | undefined;
+  #guests: DummyGuests | undefined;
   #revision = 0;
+  #number = 0;
+  #latest = new Map<string, number>();
+  #previews = new Map<string, { agentId: string; view: GuestFolderPreview }>();
+  #refuses: boolean;
 
-  constructor(scenario: GuestFilesScenario, clock: Clock, files: DummyFiles, vault?: DummyVault) {
+  constructor(
+    scenario: GuestFilesScenario,
+    clock: Clock,
+    files: DummyFiles,
+    vault?: DummyVault,
+    guests?: DummyGuests
+  ) {
     super();
+    this.#guests = guests;
+    this.#refuses = scenario === 'share-refused';
+    let seats = new Set(guests?.list().map((guest) => guest.id));
+    guests?.on('seats', (next) => {
+      const now = new Set(next.map((guest) => guest.id));
+      for (const id of seats) if (!now.has(id)) this.#end(id);
+      seats = now;
+    });
     this.scenario = scenario;
     this.#clock = clock;
     this.#files = files;
@@ -315,6 +392,8 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
           drafts.linked.flatMap(({ path, before }) => (before ? [[path, before]] : []))
         )
       );
+    if (scenario === 'share' || scenario === 'share-refused')
+      void files.attach(linkedFolder, '/Users/you/pier', { 'README.md': '# Pier\n' });
     const copy = copied[scenario];
     if (copy)
       this.#hold(
@@ -323,11 +402,13 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
           seat,
           path: guestDestination,
           into: guestDestination,
-          state: scenario === 'copying' ? 'copying' : 'ready',
-          ...(scenario === 'copying' ? { progress: { done: 120, total: 480 } } : {}),
+          state: 'ready',
+          ...copyStates[scenario],
+          ...(scenario === 'taken-back' ? { until: Date.now() + 7 * day } : {}),
         },
         guestDestination,
-        copy
+        copy,
+        newerFixtures
       );
     if (scenario === 'copying') return;
     this.#hold(
@@ -345,12 +426,17 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
     );
   }
 
-  #hold(folder: Holder['folder'], base: string, entries: readonly GuestFileDraft[]): void {
+  #hold(
+    folder: Holder['folder'],
+    base: string,
+    entries: readonly GuestFileDraft[],
+    newer: readonly GuestFolderNewer[] = []
+  ): void {
     const stored = entries.map((entry): [string, Entry] => [
       entry.path,
       { ...entry, revision: ++this.#revision },
     ]);
-    this.#holders.set(folder.id, { folder, base, entries: new Map(stored) });
+    this.#holders.set(folder.id, { folder, base, entries: new Map(stored), newer });
   }
 
   #compared({ folder, base }: Holder, entry: Entry): Entry {
@@ -370,6 +456,7 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
 
   #handle(holder: Holder, entry: Entry): string | undefined {
     if (holder.folder.into === null || entry.blocked || this.#locked(entry)) return undefined;
+    if (holder.folder.state === 'updating') return undefined;
     if (entry.look === 'steers' && entry.problem) return undefined;
     return `handle-${entry.revision}-${holder.folder.into}`;
   }
@@ -478,6 +565,123 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
     const { folder } = this.#holder(id);
     folder.into = into.replace(/^~/, '/home/user').replace(/(?<=.)\/+$/, '');
     this.#announce();
+  }
+
+  async offered(agentId: string): Promise<readonly string[]> {
+    this.calls.push({ method: 'offered', id: agentId, items: [] });
+    await this.#clock.sleep(4);
+    if (this.#vault?.status()?.locked) throw new Error(guestFoldersLocked);
+    return offeredFolders[agentId] ?? [];
+  }
+
+  async preview(agentId: string, path: string, copy?: string): Promise<GuestFolderPreview> {
+    this.calls.push({ method: 'preview', id: agentId, items: [copy ? { path, copy } : { path }] });
+    const number = ++this.#number;
+    this.#latest.set(agentId, number);
+    const refused = { path, files: 0, bytes: 0, ignored: 0, left: [] };
+    if (this.#vault?.status()?.locked)
+      return { ...refused, refused: guestFoldersLocked, locked: true };
+    await this.#clock.sleep(50);
+    if (this.#latest.get(agentId) !== number) return { ...refused, refused: guestFolderReplaced };
+    const view = previewFixture(path, number, copy ? this.#holder(copy).newer : undefined);
+    if (view.handle) this.#previews.set(view.handle, { agentId, view });
+    return view;
+  }
+
+  #picked({ preview, secrets = [] }: GuestFolderPick): GuestFolderPreview {
+    const view = this.#refuses ? undefined : this.#previews.get(preview)?.view;
+    this.#refuses = false;
+    const known = new Set(view?.left.map(({ handle }) => handle));
+    if (!view || !secrets.every((handle) => known.has(handle))) throw new Error(guestFolderOld);
+    return view;
+  }
+
+  async #progress(folder: Holder['folder'], total: number): Promise<boolean> {
+    for (let step = 0; step < 5; step++) {
+      folder.progress = { done: Math.round((total * step) / 5), total };
+      this.#announce();
+      await this.#clock.sleep(12);
+      if (this.#holders.get(folder.id)?.folder !== folder) return false;
+    }
+    folder.state = 'ready';
+    delete folder.progress;
+    return true;
+  }
+
+  async add(seat: string, folder: GuestFolderPick): Promise<void> {
+    this.calls.push({ method: 'add', id: seat, items: [folder] });
+    await this.#clock.sleep(6);
+    const { path, files } = this.#picked(folder);
+    const guest = this.#guests?.list().find((other) => other.id === seat);
+    const { label = 'Mara', agentId = 'cone-sliccy' } = guest ?? {};
+    const taken = [...this.#holders.values()].some(
+      (holder) =>
+        holder.folder.seat.id === seat &&
+        holder.folder.state !== 'kept' &&
+        holder.folder.path !== null &&
+        nested(holder.folder.path, path)
+    );
+    if (taken) throw new Error(guestFolderTaken);
+    const held: Holder['folder'] = {
+      id: `copy-${++this.#number}`,
+      seat: { id: seat, label, agentId, ended: null },
+      path,
+      into: path,
+      state: 'copying',
+    };
+    this.#hold(held, path, [], newerFixtures);
+    void this.#progress(held, files).then((done) => {
+      if (done) this.#announce();
+    });
+  }
+
+  #keep(holder: Holder): void {
+    const { folder, entries } = holder;
+    if (!entries.size) this.#holders.delete(folder.id);
+    else {
+      Object.assign(folder, { state: 'kept', until: Date.now() + 7 * day });
+      delete folder.note;
+    }
+  }
+
+  async takeBack(id: string): Promise<void> {
+    this.calls.push({ method: 'takeBack', id, items: [] });
+    await this.#clock.sleep(20);
+    const holder = this.#holder(id);
+    if (holder.folder.state === 'updating') throw new Error(guestFolderBusy);
+    this.#keep(holder);
+    this.#announce();
+  }
+
+  #end(seat: string): void {
+    for (const holder of [...this.#holders.values()]) {
+      if (holder.folder.seat.id !== seat || holder.folder.state === 'kept') continue;
+      holder.folder.seat = { ...holder.folder.seat, ended: Date.now() };
+      this.#keep(holder);
+    }
+    this.#announce();
+  }
+
+  async update(id: string, folder: GuestFolderPick): Promise<void> {
+    this.calls.push({ method: 'update', id, items: [folder] });
+    await this.#clock.sleep(6);
+    const holder = this.#holder(id);
+    this.#picked(folder);
+    holder.folder.state = 'updating';
+    void this.#progress(holder.folder, holder.newer.length).then((done) => {
+      if (!done) return;
+      for (const { path } of holder.newer) {
+        const entry = holder.entries.get(path);
+        if (entry)
+          holder.entries.set(path, {
+            ...entry,
+            blocked: 'owner-changed',
+            revision: ++this.#revision,
+          });
+      }
+      holder.newer = [];
+      this.#announce();
+    });
   }
 
   edit(id: string, path: string, after: string | null, extra: Partial<GuestFileDraft> = {}): void {

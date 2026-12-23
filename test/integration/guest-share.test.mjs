@@ -1,0 +1,1378 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { press } from './approvals-page.mjs';
+import { launch } from './chrome.mjs';
+
+const chrome = await launch();
+after(() => chrome.close());
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const unchecked = 'No check finds every secret, so look through the folder yourself first.';
+
+async function start(t, query = {}, { width = 1280, height = 800 } = {}) {
+  const page = await chrome.page(t);
+  await page.send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await page.goto(
+    `/ui/?${new URLSearchParams({ delay: '1', color: 'light', guests: 'on', 'guest-files': 'share', ...query })}`
+  );
+  await page.until(() => window.ready === true && window.app.dock.api.panels.length > 0);
+  await page.evaluate(() => {
+    window.tidy = (text) =>
+      text
+        .replace(/[\u2068\u2069]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    window.root = {
+      net: () => window.$('slicc-app', 'slicc-dock').content('network')?.shadowRoot,
+      list: () => window.$('slicc-app', 'slicc-dock', 'slicc-guest-files')?.shadowRoot,
+      file: () => window.deep('slicc-guest-file')?.shadowRoot,
+      share: () => window.$('slicc-app', 'slicc-guest-share')?.shadowRoot,
+      invite: () => window.$('slicc-app', 'slicc-guest-invite')?.shadowRoot,
+      ask: () => window.$('slicc-app', 'slicc-confirm')?.shadowRoot,
+    };
+    window.at = (where, selector) => window.root[where]()?.querySelector(selector) ?? null;
+    window.all = (where, selector) => [...(window.root[where]()?.querySelectorAll(selector) ?? [])];
+    window.said = (where, selector) => {
+      const node = window.at(where, selector);
+      return node ? window.tidy(node.textContent) : null;
+    };
+    window.asked = () => {
+      const dialog = window.at('ask', 'dialog[open]');
+      return dialog
+        ? ['#title', '#body', '[data-cancel]', '[data-action]'].map((part) =>
+            window.tidy(dialog.querySelector(part).textContent)
+          )
+        : null;
+    };
+    window.calls = (...methods) =>
+      window.model.guestFolders.calls
+        .filter((call) => methods.includes(call.method))
+        .map(({ method, args }) => [method, ...args]);
+    window.preview = (extra = {}) => ({
+      path: '/work/a',
+      files: 3,
+      bytes: 2048,
+      ignored: 0,
+      left: [],
+      handle: 'p1',
+      ...extra,
+    });
+    window.secret = (path, extra = {}) => ({ path, why: 'secret', found: 'key', ...extra });
+    window.folder = (extra = {}) => ({
+      id: 'f1',
+      seat: { id: 'seat-mara', label: 'Mara', agentId: 'cone-sliccy', ended: null },
+      path: '/work/docs',
+      into: '/work/docs',
+      state: 'ready',
+      changes: [],
+      ...extra,
+    });
+    window.change = (path, extra = {}) => ({
+      path,
+      status: 'modified',
+      size: 12,
+      version: 'v1',
+      look: null,
+      ...extra,
+    });
+    window.use = (answers = {}, folders = [], without = []) => {
+      const listeners = new Set();
+      const port = {
+        calls: [],
+        folders,
+        answers,
+        on: (_type, listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        set: (next) => {
+          port.folders = next;
+          for (const listener of listeners) listener(next);
+          return true;
+        },
+        list: () => port.folders,
+      };
+      const defaults = {
+        offered: () => ['/work/a', '/work/b'],
+        preview: (_agent, path) => window.preview({ path }),
+        look: () => ({ version: 'v1', before: 'a\n', after: 'b\n', handle: 'h' }),
+        accept: () => ({ failed: [] }),
+        discard: () => ({ failed: [] }),
+      };
+      for (const method of [
+        'offered',
+        'preview',
+        'add',
+        'takeBack',
+        'update',
+        'look',
+        'accept',
+        'discard',
+      ])
+        if (!without.includes(method))
+          port[method] = async (...args) => {
+            port.calls.push({ method, args });
+            return (port.answers[method] ?? defaults[method])?.(...args);
+          };
+      window.model = { ...window.model, guestFolders: port };
+      window.app.model = window.model;
+      return true;
+    };
+    window.later = () => {
+      const { promise, resolve, reject } = Promise.withResolvers();
+      return { promise, resolve, reject };
+    };
+    return true;
+  });
+  return page;
+}
+
+const click = (page, where, selector) =>
+  page.until(
+    (where, selector) => {
+      const node = window.at(where, selector);
+      if (!node || node.hasAttribute('disabled')) return false;
+      node.click();
+      return true;
+    },
+    where,
+    selector
+  );
+
+const shown = (page, where, selector) =>
+  page.until((where, selector) => !!window.at(where, selector), where, selector);
+
+const gone = (page, where) => page.until((where) => !window.root[where](), where);
+
+const text = (page, where, selector) =>
+  page.evaluate((where, selector) => window.said(where, selector), where, selector);
+
+const texts = (page, where, selector) =>
+  page.evaluate(
+    (where, selector) => window.all(where, selector).map((node) => window.tidy(node.textContent)),
+    where,
+    selector
+  );
+
+const calls = (page, ...methods) => page.evaluate((methods) => window.calls(...methods), methods);
+
+async function network(page) {
+  await page.evaluate(() => {
+    window.app.show('network');
+    return true;
+  });
+  await shown(page, 'net', '[data-seat=seat-mara]');
+}
+
+async function fromRow(page) {
+  await network(page);
+  await click(page, 'net', '[data-seat=seat-mara] [data-action=share-folder]');
+  await shown(page, 'share', 'dialog[open] [data-step=choose]');
+}
+
+async function pick(page, where, path) {
+  await click(page, where, `.pick[data-path="${path}"]`);
+}
+
+async function send(page, where) {
+  await shown(page, where, '[data-action=share-send]:not([disabled])');
+  await wait(600);
+  await press(page, (where) => window.at(where, '[data-action=share-send]'), where);
+}
+
+async function fromInvite(page, name = 'Ines') {
+  await network(page);
+  await click(page, 'net', '[data-action=invite-guest]');
+  await shown(page, 'invite', 'dialog[open]');
+  await page.evaluate(() => {
+    window.at('invite', '#guest-name').focus();
+    return true;
+  });
+  await page.insert(name);
+}
+
+async function add(page, path) {
+  await click(page, 'invite', '[data-action=choose-folder]');
+  await pick(page, 'invite', path);
+  await send(page, 'invite');
+  await page.until(
+    (path) =>
+      window
+        .all('invite', '[data-folders] li')
+        .some((row) => window.tidy(row.textContent).startsWith(path)),
+    path.slice(path.lastIndexOf('/') + 1)
+  );
+}
+
+const turn = (page, where, path) =>
+  click(page, where, `[data-secret="${path}"] [data-action=copy-secret]`);
+
+const switches = (page, where) =>
+  page.evaluate(
+    (where) => window.all(where, '[data-action=copy-secret]').map((node) => node.checked),
+    where
+  );
+
+async function confirmed(page) {
+  await page.until(() => !!window.asked());
+  await click(page, 'ask', '[data-action]');
+  await gone(page, 'ask');
+}
+
+const parts = ['offered', 'preview', 'add', 'takeBack'];
+
+for (const missing of parts) {
+  test(`nothing about sharing shows while ${missing} is missing`, async (t) => {
+    const page = await start(t);
+    await page.evaluate((missing) => {
+      const changes = [window.change('a.md', { handle: 'h' })];
+      window.use(
+        {},
+        [window.folder({ changes }), window.folder({ id: 'f2', state: 'copying' })],
+        [missing]
+      );
+      window.app.show('guest-files');
+      return true;
+    }, missing);
+    await shown(page, 'list', '[data-folder=f2]');
+    assert.deepEqual(await texts(page, 'list', '.copy swc-button'), []);
+    await network(page);
+    assert.equal(
+      await page.evaluate(() => window.all('net', '[data-action=share-folder]').length),
+      0
+    );
+    await click(page, 'net', '[data-seat=seat-mara] [data-action=revoke-guest]');
+    await page.until(() => !!window.asked());
+    assert.equal(
+      (await page.evaluate(() => window.asked()))[1],
+      'Their link stops working at once. To let them back in, invite them again.'
+    );
+    await click(page, 'ask', '[data-cancel]');
+    await gone(page, 'ask');
+    await fromInvite(page);
+    assert.equal(await page.evaluate(() => !!window.at('invite', '[data-folders]')), false);
+    await click(page, 'invite', '[data-action=create-guest-link]');
+    await shown(page, 'invite', '[data-guest-invite=link]');
+    assert.equal(await page.evaluate(() => !!window.at('invite', '[data-shared]')), false);
+    assert.deepEqual(await calls(page, ...parts, 'update'), []);
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test('with all four, sharing and taking back show, and updating only with update', async (t) => {
+  const page = await start(t);
+  for (const [without, buttons] of [
+    [['update'], ['Take back', 'Cancel']],
+    [[], ['Update the copy', 'Take back', 'Cancel']],
+  ]) {
+    await page.evaluate((without) => {
+      window.use({}, [window.folder(), window.folder({ id: 'f2', state: 'copying' })], without);
+      window.app.show('guest-files');
+      return true;
+    }, without);
+    await page.until(
+      (count) => window.all('list', '.copy swc-button').length === count,
+      buttons.length
+    );
+    assert.deepEqual(await texts(page, 'list', '.copy swc-button'), buttons);
+  }
+  await network(page);
+  assert.equal(
+    await page.evaluate(() => window.all('net', '[data-action=share-folder]').length),
+    2
+  );
+  await fromInvite(page);
+  assert.equal(
+    await text(page, 'invite', '[data-folders] sp-help-text'),
+    'Optional. Your guest gets a copy of each folder you add.'
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('a page that may only watch doesn’t offer to share, take back or update', async (t) => {
+  const page = await start(t, { 'guest-files': 'copies', readonly: 'version' });
+  await page.evaluate(() => {
+    window.app.show('guest-files');
+    return true;
+  });
+  await shown(page, 'list', '[data-folder=copy-harbor]');
+  assert.deepEqual(await texts(page, 'list', '.copy swc-button'), []);
+  await network(page);
+  assert.equal(await page.evaluate(() => !!window.at('net', '[data-action=share-folder]')), false);
+  await fromInvite(page);
+  assert.equal(await page.evaluate(() => !!window.at('invite', '[data-folders]')), false);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the list leaves out folders the guest has, and those inside or around one, by whole names', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() =>
+    window.use(
+      {
+        offered: () => [
+          '/work/docs',
+          '/work/docs/plans',
+          '/work',
+          '/work/docs-old',
+          '/work/kept',
+          '/work/other',
+          '/work/ole',
+          7,
+          '',
+          '/work/other',
+        ],
+      },
+      [
+        window.folder(),
+        window.folder({ id: 'f2', path: '/work/kept', state: 'kept' }),
+        window.folder({ id: 'f3', path: null }),
+        window.folder({ id: 'f4', path: '/work/ole', seat: { id: 'seat-ole', label: 'Ole' } }),
+      ]
+    )
+  );
+  await fromRow(page);
+  assert.equal(await text(page, 'share', '#title'), 'Share a folder with Seat 1 (Mara)');
+  await shown(page, 'share', '.pick');
+  const paths = () => window.all('share', '.pick').map((row) => row.dataset.path);
+  assert.deepEqual(await page.evaluate(paths), [
+    '/work/docs-old',
+    '/work/kept',
+    '/work/other',
+    '/work/ole',
+  ]);
+  assert.deepEqual(await calls(page, 'offered'), [['offered', 'cone-sliccy']]);
+  await page.evaluate(() => window.model.guestFolders.set([window.folder({ path: '/work' })]));
+  await shown(page, 'share', '[data-none]');
+  assert.equal(await text(page, 'share', '[data-none]'), 'There are no other folders to share.');
+  await click(page, 'share', '[data-action=share-back]');
+  await gone(page, 'share');
+  await page.evaluate(() => window.use({ offered: () => [] }));
+  await fromRow(page);
+  await shown(page, 'share', '[data-none]');
+  assert.equal(await text(page, 'share', '[data-none]'), 'There are no folders to share.');
+  assert.deepEqual(page.errors, []);
+});
+
+test('the preview says what is copied, what stays out and why, with secrets first', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() =>
+    window.use({
+      preview: () =>
+        window.preview({
+          files: 1240,
+          bytes: 5 * 1024 * 1024,
+          ignored: 38,
+          more: 1,
+          left: [
+            { path: 'latest', why: 'link' },
+            window.secret('.env', { found: 'name', handle: 's1' }),
+            { path: 'big.bin', why: 'large' },
+            window.secret('run.sh', { handle: 's2' }),
+            { path: 'a.sock', why: 'special' },
+            window.secret('notes.md', { found: 'vault', handle: 's3' }),
+            { path: '.cache', why: 'hidden' },
+            { path: 'vendor/tides', why: 'repository' },
+            window.secret('new.txt', { found: 'moon', handle: 's4' }),
+            { path: 'closed.md', why: 'unreadable' },
+            window.secret('.ssh', { found: undefined }),
+            { path: 'odd', why: 'weather', handle: 's5' },
+            { path: 'odder', why: 'weather' },
+          ],
+        }),
+    })
+  );
+  await fromRow(page);
+  await pick(page, 'share', '/work/a');
+  await shown(page, 'share', '[data-count]');
+  assert.equal(await text(page, 'share', '#title'), 'Share a copy of a');
+  assert.equal(await text(page, 'share', '[data-folder-path]'), '/work/a');
+  assert.equal(await text(page, 'share', '[data-count]'), '1,240 files (5.0 MB) are copied.');
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window
+        .all('share', '[data-why]')
+        .map((group) => [
+          group.dataset.why,
+          window.tidy(group.querySelector('h4, summary').textContent),
+          [...group.querySelectorAll('li')].map((row) => window.tidy(row.textContent)),
+        ])
+    ),
+    [
+      [
+        'secret',
+        'Files and folders that may hold secrets (5)',
+        [
+          '.env Its name is one that files with secrets often have. Copy it anyway: .env',
+          'run.sh Something in it looks like a key or a password. Copy it anyway: run.sh',
+          'notes.md It has a secret from your vault in it. Copy it anyway: notes.md',
+          'new.txt It may hold a secret. Copy it anyway: new.txt',
+          '.ssh It may hold a secret. It’s never copied.',
+        ].map((line) => line.replace(/^(\S+) /, '$1')),
+      ],
+      ['link', 'Links that lead out of the folder (1)', ['latest']],
+      ['large', 'Files that are too large (1)', ['big.bin']],
+      ['special', 'Files that aren’t ordinary files (1)', ['a.sock']],
+      ['repository', 'Other repositories in the folder (1)', ['vendor/tides']],
+      ['unreadable', 'Files that couldn’t be read (1)', ['closed.md']],
+      ['hidden', 'Hidden files and folders (1)', ['.cache']],
+      ['other', 'Other files (2)', ['odd', 'odder']],
+    ]
+  );
+  assert.equal(await text(page, 'share', '[data-more]'), '1 more file stays out.');
+  assert.equal(
+    await text(page, 'share', '[data-ignored]'),
+    '38 files and folders stay out because git ignores them or they hold installed packages.'
+  );
+  assert.equal(await text(page, 'share', '[data-fact=unchecked]'), unchecked);
+  assert.equal(
+    await page.evaluate(() => {
+      const box = window.at('share', '[data-fact=unchecked]').getBoundingClientRect();
+      const hit = window.root
+        .share()
+        .elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return !!hit.closest('[data-fact=unchecked]');
+    }),
+    true,
+    'on screen without scrolling'
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('a folder that leads somewhere else shows both, and a linked one says the real files change', async (t) => {
+  const page = await start(t);
+  await fromRow(page);
+  await pick(page, 'share', '/workspace/ferry-notes');
+  await shown(page, 'share', '[data-count]');
+  assert.equal(
+    await text(page, 'share', '[data-folder-path]'),
+    'You picked /workspace/ferry-notes. It leads to /workspace/archive/ferry-notes, so that folder is copied.'
+  );
+  assert.equal(await text(page, 'share', '[data-fact=linked]'), null);
+  await click(page, 'share', '[data-action=share-back]');
+  await pick(page, 'share', '/mnt/pier');
+  await shown(page, 'share', '[data-count]');
+  assert.equal(
+    await text(page, 'share', '[data-fact=linked]'),
+    'This folder is linked from outside SLICC. If you accept changes later, the real files there change.'
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+for (const [name, answer, line] of [
+  ['refused', { refused: 'Pick a smaller one.', left: [] }, 'Pick a smaller one.'],
+  ['malformed', { files: 'many' }, 'This folder can’t be checked here.'],
+  ['without its list', { left: 'none' }, 'This folder can’t be checked here.'],
+  ['with a nameless entry', { left: [{ why: 'link' }] }, 'This folder can’t be checked here.'],
+]) {
+  test(`a preview that is ${name} shows only that, and can’t be shared`, async (t) => {
+    const page = await start(t);
+    await page.evaluate((answer) => window.use({ preview: () => window.preview(answer) }), answer);
+    await fromRow(page);
+    await pick(page, 'share', '/work/a');
+    await shown(page, 'share', '[data-error=share]');
+    assert.equal(await text(page, 'share', '[data-error=share]'), line);
+    assert.deepEqual(
+      await page.evaluate(() =>
+        ['[data-count]', '[data-left]', '[data-fact]', '[data-action=share-send]'].map(
+          (part) => !!window.at('share', part)
+        )
+      ),
+      [false, false, false, false]
+    );
+    await page.evaluate(() => {
+      window.model.guestFolders.answers.preview = () => window.preview();
+      return true;
+    });
+    await click(page, 'share', '[data-action=share-again]');
+    await shown(page, 'share', '[data-count="3"]');
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test('with nothing to copy it says so, and secrets alone wait until one is turned on', async (t) => {
+  const page = await start(t);
+  await fromRow(page);
+  await pick(page, 'share', '/workspace/empty-dock');
+  await shown(page, 'share', '[data-count]');
+  assert.equal(
+    await text(page, 'share', '[data-count]'),
+    'There is nothing to copy in this folder.'
+  );
+  assert.equal(await page.evaluate(() => !!window.at('share', '[data-action=share-send]')), false);
+  await click(page, 'share', '[data-action=share-back]');
+  await pick(page, 'share', '/workspace/moorings');
+  await shown(page, 'share', '[data-count]');
+  assert.equal(
+    await text(page, 'share', '[data-count]'),
+    'There are only files here that may hold secrets. Turn one on to copy it.'
+  );
+  assert.equal(
+    await page.evaluate(() => !!window.at('share', '[data-action=share-send][disabled]')),
+    true
+  );
+  await turn(page, 'share', 'moorings.key');
+  await confirmed(page);
+  await shown(page, 'share', '[data-action=share-send]:not([disabled])');
+  assert.deepEqual(page.errors, []);
+});
+
+test('an answer that comes late never shows for another folder', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => {
+    window.waiting = {};
+    return window.use({
+      preview: (_agent, path) => {
+        window.waiting[path] = window.later();
+        return window.waiting[path].promise;
+      },
+    });
+  });
+  await fromRow(page);
+  await pick(page, 'share', '/work/a');
+  await shown(page, 'share', '[data-wait]');
+  assert.equal(
+    await text(page, 'share', '[data-wait]'),
+    'Checking what’s in the folder. This can take a while.'
+  );
+  await click(page, 'share', '[data-action=share-back]');
+  await pick(page, 'share', '/work/b');
+  await page.until(() => !!window.waiting['/work/b']);
+  await page.evaluate(() => {
+    window.waiting['/work/a'].resolve(window.preview({ files: 99, handle: 'late' }));
+    return true;
+  });
+  await wait(100);
+  assert.equal(await text(page, 'share', '[data-count]'), null);
+  assert.equal(await text(page, 'share', '#title'), 'Share a copy of b');
+  await page.evaluate(() => {
+    window.waiting['/work/b'].resolve(window.preview({ path: '/work/b', files: 2, handle: 'b' }));
+    return true;
+  });
+  await shown(page, 'share', '[data-count="2"]');
+  await send(page, 'share');
+  await gone(page, 'share');
+  assert.deepEqual(await calls(page, 'add'), [['add', 'seat-mara', { preview: 'b', secrets: [] }]]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('one yes turns on exactly one secret, and only what is on is sent', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() =>
+    window.use({
+      preview: () =>
+        window.preview({
+          left: [
+            window.secret('.env', { handle: 's1' }),
+            window.secret('b.pem', { handle: 's2' }),
+            window.secret('c.key', { handle: 's3' }),
+            window.secret('twice', { handle: 'same' }),
+            window.secret('again', { handle: 'same' }),
+            window.secret('.ssh', { handle: 9 }),
+          ],
+        }),
+    })
+  );
+  await fromRow(page);
+  await pick(page, 'share', '/work/a');
+  await shown(page, 'share', '[data-count]');
+  assert.deepEqual(await switches(page, 'share'), [false, false, false]);
+
+  await turn(page, 'share', '.env');
+  await page.until(() => !!window.asked());
+  assert.deepEqual(await page.evaluate(() => window.asked()), [
+    'Copy .env too?',
+    'Seat 1 (Mara) can read /work/a/.env and take it along. What’s in it can also reach the model’s provider.',
+    'Leave it out',
+    'Copy it too',
+  ]);
+  assert.deepEqual(await switches(page, 'share'), [false, false, false], 'not before a yes');
+  await click(page, 'ask', '[data-cancel]');
+  await gone(page, 'ask');
+  assert.deepEqual(await switches(page, 'share'), [false, false, false]);
+  assert.equal(await text(page, 'share', '[data-secrets-on]'), '');
+
+  await turn(page, 'share', 'b.pem');
+  await confirmed(page);
+  await shown(page, 'share', '[data-secrets-on="1"]');
+  assert.deepEqual(await switches(page, 'share'), [false, true, false]);
+  assert.equal(
+    await text(page, 'share', '[data-secrets-on]'),
+    'You turned on 1 secret. It’s copied too.'
+  );
+  await turn(page, 'share', 'c.key');
+  await confirmed(page);
+  await shown(page, 'share', '[data-secrets-on="2"]');
+  assert.equal(
+    await text(page, 'share', '[data-secrets-on]'),
+    'You turned on 2 secrets. They’re copied too.'
+  );
+  await turn(page, 'share', 'b.pem');
+  await shown(page, 'share', '[data-secrets-on="1"]');
+  assert.equal(await page.evaluate(() => window.asked()), null, 'turning it off asks nothing');
+  assert.deepEqual(await switches(page, 'share'), [false, false, true]);
+  await send(page, 'share');
+  await gone(page, 'share');
+  assert.deepEqual(await calls(page, 'add'), [
+    ['add', 'seat-mara', { preview: 'p1', secrets: ['s3'] }],
+  ]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('choosing a folder again turns every secret off', async (t) => {
+  const page = await start(t);
+  await fromRow(page);
+  await pick(page, 'share', '/workspace/harbor');
+  await shown(page, 'share', '[data-count]');
+  await turn(page, 'share', '.env.local');
+  await confirmed(page);
+  await shown(page, 'share', '[data-secrets-on="1"]');
+  await click(page, 'share', '[data-action=share-back]');
+  await pick(page, 'share', '/workspace/harbor');
+  await shown(page, 'share', '[data-count]');
+  assert.deepEqual(await switches(page, 'share'), [false, false, false]);
+  assert.equal(await page.evaluate(() => !!window.at('share', '[data-secrets-on="0"]')), true);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a click right after the preview comes doesn’t share yet', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => window.use());
+  await fromRow(page);
+  await pick(page, 'share', '/work/a');
+  await page.until(() => {
+    const button = window.at('share', '[data-action=share-send]:not([disabled])');
+    button?.click();
+    return !!button;
+  });
+  await wait(100);
+  assert.deepEqual(await calls(page, 'add'), []);
+  await send(page, 'share');
+  await gone(page, 'share');
+  assert.equal((await calls(page, 'add')).length, 1);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a refused share says why, loads a new preview and turns the secrets off', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => {
+    let count = 0;
+    return window.use({
+      preview: () => {
+        count += 1;
+        return window.preview({
+          handle: `p${count}`,
+          left: [window.secret('.env', { handle: `s${count}` })],
+        });
+      },
+      add: (_seat, { preview }) => {
+        if (preview === 'p1') throw new Error('Too long ago.');
+      },
+    });
+  });
+  await fromRow(page);
+  await pick(page, 'share', '/work/a');
+  await shown(page, 'share', '[data-count]');
+  await turn(page, 'share', '.env');
+  await confirmed(page);
+  await send(page, 'share');
+  await shown(page, 'share', '[data-error=send]');
+  await shown(page, 'share', '[data-count]');
+  assert.equal(
+    await text(page, 'share', '[data-error=send]'),
+    'Too long ago. The secrets you turned on are off again.'
+  );
+  assert.deepEqual(await switches(page, 'share'), [false]);
+  await send(page, 'share');
+  await gone(page, 'share');
+  assert.deepEqual(await calls(page, 'preview', 'add'), [
+    ['preview', 'cone-sliccy', '/work/a'],
+    ['add', 'seat-mara', { preview: 'p1', secrets: ['s1'] }],
+    ['preview', 'cone-sliccy', '/work/a'],
+    ['add', 'seat-mara', { preview: 'p2', secrets: [] }],
+  ]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('with the vault locked it offers to unlock it, and asks again once it is', async (t) => {
+  const page = await start(t, { vault: 'locked' });
+  await page.evaluate(() => {
+    window.model.approvals = undefined;
+    const locked = () => window.model.vault.status().locked;
+    return window.use({
+      offered: () => {
+        if (locked()) throw new Error('Unlock the vault first.');
+        return ['/work/a'];
+      },
+      preview: () =>
+        locked()
+          ? window.preview({ handle: undefined, refused: 'It locked again.', locked: true })
+          : window.preview(),
+    });
+  });
+  const unlock = () =>
+    page.evaluate(() => {
+      void window.model.vault.answer({ kind: 'unlock' });
+      return true;
+    });
+  await fromRow(page);
+  await shown(page, 'share', 'slicc-vault-button');
+  assert.equal(await text(page, 'share', '[data-error=share]'), 'Unlock the vault first.');
+  assert.equal(await page.evaluate(() => !!window.at('share', '[data-action=share-again]')), false);
+  await unlock();
+  await shown(page, 'share', '.pick');
+  await page.evaluate(() => window.model.vault.lock());
+  await page.until(() => window.model.vault.status().locked);
+  await pick(page, 'share', '/work/a');
+  await shown(page, 'share', 'slicc-vault-button');
+  assert.equal(await text(page, 'share', '[data-error=share]'), 'It locked again.');
+  await unlock();
+  await shown(page, 'share', '[data-count="3"]');
+  assert.deepEqual(await calls(page, 'offered', 'preview'), [
+    ['offered', 'cone-sliccy'],
+    ['offered', 'cone-sliccy'],
+    ['preview', 'cone-sliccy', '/work/a'],
+    ['preview', 'cone-sliccy', '/work/a'],
+  ]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('names are marked, and paths and handles go back exactly as they came', async (t) => {
+  const page = await start(t);
+  const path = '/work/ a\u00a0b\u202e"q"\u200b ';
+  const inner = 'd\u202e/e\u200bf.env';
+  await page.evaluate(
+    (path, inner) =>
+      window.use({
+        offered: () => [path],
+        preview: () =>
+          window.preview({
+            path,
+            handle: ' p\u200b1 ',
+            left: [window.secret(inner, { handle: ' s\u202e1 ' })],
+          }),
+      }),
+    path,
+    inner
+  );
+  await fromRow(page);
+  await shown(page, 'share', '.pick');
+  assert.equal(
+    await text(page, 'share', '.pick'),
+    'aU+00A0bU+202E"q"U+200B /work/ aU+00A0bU+202E"q"U+200B'
+  );
+  await page.evaluate(() => {
+    window.at('share', '.pick').click();
+    return true;
+  });
+  await shown(page, 'share', '[data-count]');
+  assert.equal(await text(page, 'share', '#title'), 'Share a copy of aU+00A0bU+202E"q"U+200B');
+  await page.evaluate(() => {
+    window.at('share', '[data-action=copy-secret]').click();
+    return true;
+  });
+  await page.until(() => !!window.asked());
+  assert.deepEqual((await page.evaluate(() => window.asked())).slice(0, 2), [
+    'Copy eU+200Bf.env too?',
+    'Seat 1 (Mara) can read /work/ aU+00A0bU+202E"q"U+200B /dU+202E/eU+200Bf.env and take it along. What’s in it can also reach the model’s provider.',
+  ]);
+  await confirmed(page);
+  await send(page, 'share');
+  await gone(page, 'share');
+  assert.deepEqual(await calls(page, 'preview', 'add'), [
+    ['preview', 'cone-sliccy', path],
+    ['add', 'seat-mara', { preview: ' p\u200b1 ', secrets: [' s\u202e1 '] }],
+  ]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('Create link makes the link first and then adds one folder after the other', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => {
+    window.adding = [];
+    window.use({
+      offered: () => ['/work/a', '/work/a/inner', '/work', '/work/b', '/work/ab'],
+      preview: (_agent, path) =>
+        window.preview({
+          path,
+          handle: `p:${path}`,
+          left: [window.secret('.env', { handle: `s:${path}` })],
+        }),
+      add: () => {
+        const next = window.later();
+        window.adding.push(next);
+        return next.promise;
+      },
+    });
+    const { guests, guestFolders } = window.model;
+    const mint = guests.mint.bind(guests);
+    guests.mint = async (...args) => {
+      guestFolders.calls.push({ method: 'mint', args: [args[0]] });
+      const made = await mint(...args);
+      window.seat = made.seat.id;
+      return made;
+    };
+    return true;
+  });
+  await fromInvite(page);
+  await add(page, '/work/a');
+  await click(page, 'invite', '[data-action=choose-folder]');
+  await shown(page, 'invite', '.pick');
+  assert.deepEqual(
+    await page.evaluate(() => window.all('invite', '.pick').map((row) => row.dataset.path)),
+    ['/work/b', '/work/ab']
+  );
+  await pick(page, 'invite', '/work/b');
+  await shown(page, 'invite', '[data-count]');
+  await turn(page, 'invite', '.env');
+  await page.until(() => !!window.asked());
+  assert.match((await page.evaluate(() => window.asked()))[1], /^Ines can read \/work\/b\/\.env /);
+  await confirmed(page);
+  await send(page, 'invite');
+  await shown(page, 'invite', '[data-folders="2"]');
+  assert.deepEqual(await texts(page, 'invite', '[data-folders] li .two'), [
+    'a3 files (2 KB)',
+    'b3 files (2 KB) and 1 secret',
+  ]);
+  assert.equal(await page.evaluate(() => window.at('invite', '#guest-name').value), 'Ines');
+  assert.deepEqual(await calls(page, 'mint', 'add'), []);
+
+  await click(page, 'invite', '[data-action=create-guest-link]');
+  await page.until(() => window.adding.length === 1);
+  const states = () => window.all('invite', '[data-shared] li').map((row) => row.dataset.state);
+  assert.match(
+    await page.evaluate(() => window.at('invite', '[data-copy=guest-url]').value),
+    /^https:/
+  );
+  assert.deepEqual(await page.evaluate(states), ['sending', 'waiting']);
+  assert.equal(
+    await page.evaluate(() => !!window.at('invite', '[data-action=done-guest][disabled]')),
+    true
+  );
+  await wait(100);
+  assert.equal(await page.evaluate(() => window.adding.length), 1, 'one at a time');
+  await page.evaluate(() => {
+    window.adding[0].resolve();
+    return true;
+  });
+  await page.until(() => window.adding.length === 2);
+  assert.deepEqual(await page.evaluate(states), ['started', 'sending']);
+  await page.evaluate(() => {
+    window.adding[1].resolve();
+    return true;
+  });
+  await shown(page, 'invite', '[data-action=done-guest]:not([disabled])');
+  assert.deepEqual(await texts(page, 'invite', '[data-shared] li [role=status]'), [
+    'Copying started',
+    'Copying started',
+  ]);
+  const seat = await page.evaluate(() => window.seat);
+  assert.deepEqual(await calls(page, 'mint', 'add'), [
+    ['mint', 'cone-sliccy'],
+    ['add', seat, { preview: 'p:/work/a', secrets: [] }],
+    ['add', seat, { preview: 'p:/work/b', secrets: ['s:/work/b'] }],
+  ]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a folder that fails leaves the link in place and can be tried again on its own', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => {
+    let count = 0;
+    window.use({
+      preview: (_agent, path) => {
+        count += 1;
+        return window.preview({
+          path,
+          handle: `p${count}`,
+          left: [window.secret('.env', { handle: `s${count}` })],
+        });
+      },
+      add: (_seat, { preview }) => {
+        if (preview === 'p1') throw new Error('Too long ago.');
+      },
+    });
+    return true;
+  });
+  await fromInvite(page);
+  await click(page, 'invite', '[data-action=choose-folder]');
+  await pick(page, 'invite', '/work/a');
+  await shown(page, 'invite', '[data-count]');
+  await turn(page, 'invite', '.env');
+  await confirmed(page);
+  await send(page, 'invite');
+  await add(page, '/work/b');
+  await click(page, 'invite', '[data-action=create-guest-link]');
+  await shown(page, 'invite', '[data-state=failed]');
+  await shown(page, 'invite', '[data-state=started]');
+  const url = await page.evaluate(() => window.at('invite', '[data-copy=guest-url]').value);
+  assert.match(url, /^https:/);
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window
+        .all('invite', '[data-shared] li')
+        .map((row) => [row.dataset.path, row.dataset.state, window.tidy(row.textContent)])
+    ),
+    [
+      ['/work/a', 'failed', 'a3 files (2 KB) and 1 secret Try again Too long ago.'],
+      ['/work/b', 'started', 'b3 files (2 KB) Copying started'],
+    ]
+  );
+
+  await click(page, 'invite', '[data-action=share-folder-again]');
+  await shown(page, 'invite', '[data-count]');
+  assert.deepEqual(await switches(page, 'invite'), [false]);
+  await click(page, 'invite', '[data-action=share-back]');
+  await shown(page, 'invite', '[data-copy=guest-url]');
+  assert.equal(await page.evaluate(() => window.at('invite', '[data-copy=guest-url]').value), url);
+  await click(page, 'invite', '[data-action=share-folder-again]');
+  await send(page, 'invite');
+  await page.until(() => window.all('invite', '[data-state=started]').length === 2);
+  assert.equal(await page.evaluate(() => window.at('invite', '[data-copy=guest-url]').value), url);
+  assert.deepEqual(
+    (await calls(page, 'add')).map(([, , folder]) => folder),
+    [
+      { preview: 'p1', secrets: ['s1'] },
+      { preview: 'p2', secrets: [] },
+      { preview: 'p4', secrets: [] },
+    ]
+  );
+  assert.equal(
+    await text(page, 'invite', '[data-shared] li .two'),
+    'a3 files (2 KB)',
+    'counts what was sent in the end'
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('another cone drops the chosen folders and says so', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => window.use());
+  await fromInvite(page);
+  const cone = (id) =>
+    page.evaluate((id) => {
+      const picker = window.at('invite', '#guest-cone');
+      picker.value = id;
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    }, id);
+  await cone('cone-harbor');
+  await page.until(() => window.$('slicc-app', 'slicc-guest-invite').cone === 'cone-harbor');
+  assert.equal(await text(page, 'invite', '[data-dropped]'), null);
+  await cone('cone-sliccy');
+  await add(page, '/work/a');
+  await cone('cone-harbor');
+  await shown(page, 'invite', '[data-dropped]');
+  assert.equal(
+    await text(page, 'invite', '[data-dropped]'),
+    'The folders you chose were removed because they belong to sliccy.'
+  );
+  assert.equal(await page.evaluate(() => !!window.at('invite', '[data-folders="0"]')), true);
+  await add(page, '/work/b');
+  assert.equal(await text(page, 'invite', '[data-dropped]'), null);
+  await click(page, 'invite', '[data-action=drop-folder]');
+  await shown(page, 'invite', '[data-folders="0"]');
+  assert.deepEqual(await calls(page, 'offered', 'preview'), [
+    ['offered', 'cone-sliccy'],
+    ['preview', 'cone-sliccy', '/work/a'],
+    ['offered', 'cone-harbor'],
+    ['preview', 'cone-harbor', '/work/b'],
+  ]);
+  await click(page, 'invite', '[data-action=create-guest-link]');
+  await shown(page, 'invite', '[data-guest-invite=link]');
+  assert.deepEqual(await calls(page, 'add'), []);
+  assert.deepEqual(page.errors, []);
+});
+
+test('Escape in a folder’s steps goes back to the invite, with everything still filled in', async (t) => {
+  const page = await start(t);
+  await fromInvite(page);
+  await click(page, 'invite', '[data-action=choose-folder]');
+  await pick(page, 'invite', '/workspace/harbor-site');
+  await shown(page, 'invite', '[data-count]');
+  await page.press('Escape');
+  await shown(page, 'invite', '[data-step=choose]');
+  await page.press('Escape');
+  await shown(page, 'invite', '[data-folders="0"]');
+  assert.equal(await page.evaluate(() => window.at('invite', '#guest-name').value), 'Ines');
+  await page.press('Escape');
+  await gone(page, 'invite');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a copy without changes shows with its note, and doesn’t count on the panel’s button', async (t) => {
+  const page = await start(t, { 'guest-files': 'shared' });
+  await page.evaluate(() => {
+    window.app.show('guest-files');
+    return true;
+  });
+  await shown(page, 'list', '[data-folder=copy-harbor]');
+  assert.deepEqual(
+    await page.evaluate(() => [
+      window.said('list', '.summary'),
+      window.said('list', '[data-line]'),
+      window.said('list', '[data-note]'),
+      window.app.shadowRoot
+        .querySelector('.rail [data-surface=guest-files]')
+        .getAttribute('accessible-label'),
+    ]),
+    [
+      '0 files waiting',
+      'No changes are waiting.',
+      'These files changed while the folder was copied, so they stayed out: src/lib/cache.ts, src/lib/units.ts.',
+      'Guest files, shown',
+    ]
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('a folder being copied says how far it is, and Cancel takes it back without asking', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => {
+    window.taking = window.later();
+    window.use({ takeBack: () => window.taking.promise }, [
+      window.folder({
+        state: 'copying',
+        progress: { done: 1, total: 4 },
+        note: 'It waits for the \u202evault.',
+      }),
+    ]);
+    window.app.show('guest-files');
+    return true;
+  });
+  await shown(page, 'list', '[data-action=cancel-copy]');
+  assert.deepEqual(await texts(page, 'list', '.line'), [
+    'Copying the folder: 25%.',
+    'It waits for the U+202Evault.',
+  ]);
+  await click(page, 'list', '[data-action=cancel-copy]');
+  await shown(page, 'list', '[data-action=cancel-copy][pending]');
+  assert.equal(await page.evaluate(() => window.asked()), null);
+  assert.deepEqual(await calls(page, 'takeBack'), [['takeBack', 'f1']]);
+  await page.evaluate(() => {
+    window.taking.reject(new Error('That didn’t work.'));
+    return true;
+  });
+  await shown(page, 'list', '[data-error=group]');
+  assert.equal(await text(page, 'list', '[data-error=group]'), 'That didn’t work.');
+  await shown(page, 'list', '[data-action=cancel-copy]:not([pending])');
+  assert.deepEqual(page.errors, []);
+});
+
+test('while a copy is updated nothing can be cancelled, taken back, accepted or discarded', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => {
+    window.use({}, [
+      window.folder({
+        state: 'updating',
+        progress: { done: 1, total: 2 },
+        note: 'Almost there.',
+        changes: [
+          window.change('a.md', { handle: 'h' }),
+          window.change('run.sh', { look: 'runs' }),
+          window.change('mine.md', { blocked: 'not-copied' }),
+        ],
+      }),
+    ]);
+    window.app.show('guest-files');
+    return true;
+  });
+  await shown(page, 'list', 'li[data-path="a.md"]');
+  assert.deepEqual(await texts(page, 'list', '.line'), [
+    'Updating the copy: 50%. Until it’s done, files can be opened but not accepted.',
+    'Almost there.',
+  ]);
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.all('list', '[data-action]').map((button) => button.dataset.action)
+    ),
+    ['open-guest-file', 'open-guest-file', 'open-guest-file']
+  );
+  assert.equal(await text(page, 'list', '.summary'), '3 files waiting');
+  assert.equal(
+    await text(page, 'list', '[data-blocked=not-copied] [data-why]'),
+    'You have a file with this name that wasn’t copied, so this one can’t be accepted.'
+  );
+  await click(page, 'list', 'li[data-path="a.md"] .open');
+  await shown(page, 'file', '[data-fact=place]');
+  assert.deepEqual(await page.evaluate(() => window.all('file', '.foot [data-action]').length), 0);
+  assert.equal(
+    await text(page, 'file', '[data-refusal]'),
+    'The copy is being updated. Until it’s done you can read this file, but not accept or discard it.'
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('an opened file stays open while its copy is updated, and loads again afterwards', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => {
+    const changes = [window.change('run.sh', { look: 'runs' })];
+    window.going = (state, listed = true) =>
+      window.model.guestFolders.set([window.folder({ state, changes: listed ? changes : [] })]);
+    window.use({}, [window.folder({ changes })]);
+    window.app.show('guest-files');
+    return true;
+  });
+  await click(page, 'list', 'li[data-path="run.sh"] .open');
+  await shown(page, 'file', '[data-action=accept]:not([disabled])');
+  await wait(600);
+
+  await page.evaluate(() => window.going('updating'));
+  await shown(page, 'file', '[data-refusal]');
+  assert.equal(await page.evaluate(() => !!window.at('file', '[data-fact=place]')), true);
+  assert.equal(await page.evaluate(() => !!window.at('file', '[data-action=accept]')), false);
+  assert.equal((await calls(page, 'look')).length, 1);
+
+  await page.evaluate(() => window.going('updating', false));
+  await shown(page, 'file', '[data-going]');
+  assert.equal(
+    await text(page, 'file', '[data-going]'),
+    'The copy is being updated. If this file is still waiting afterwards, it shows here again.'
+  );
+  await page.evaluate(() => window.going('copying', false));
+  await page.until(() => window.said('file', '[data-going]')?.startsWith('The folder'));
+  assert.equal(
+    await text(page, 'file', '[data-going]'),
+    'The folder is being copied. If this file is still waiting afterwards, it shows here again.'
+  );
+  await page.evaluate(() => window.going('ready'));
+  await shown(page, 'file', '[data-action=accept]:not([disabled])');
+  assert.equal((await calls(page, 'look')).length, 2);
+
+  await page.evaluate(() => window.going('updating'));
+  await shown(page, 'file', '[data-refusal]');
+  await page.evaluate(() => window.going('ready'));
+  await shown(page, 'file', '[data-action=accept]:not([disabled])');
+  assert.equal((await calls(page, 'look')).length, 3, 'also when nothing about it changed');
+  await page.evaluate(() => window.going('ready', false));
+  await shown(page, 'file', '[data-gone]');
+  assert.deepEqual(page.errors, []);
+});
+
+test('Take back asks first, stays pending until it is done, and then says so', async (t) => {
+  const page = await start(t, { 'guest-files': 'copies', delay: '10' });
+  await page.evaluate(() => {
+    window.app.show('guest-files');
+    return true;
+  });
+  await click(page, 'list', '[data-action=take-back]');
+  await page.until(() => !!window.asked());
+  assert.deepEqual(await page.evaluate(() => window.asked()), [
+    'Take back the copy of harbor?',
+    'The programs that Mara is running stop, and the copy goes away. Changes you haven’t accepted are kept for 7 days.',
+    'Cancel',
+    'Take back',
+  ]);
+  await click(page, 'ask', '[data-cancel]');
+  await gone(page, 'ask');
+  assert.equal(await page.evaluate(() => !!window.at('list', '[pending]')), false);
+  await click(page, 'list', '[data-action=take-back]');
+  await confirmed(page);
+  await shown(page, 'list', '[data-action=take-back][pending]');
+  await shown(page, 'list', '[data-folder=copy-harbor][data-state=kept]');
+  assert.match(
+    await text(page, 'list', '[data-folder=copy-harbor] [data-line]'),
+    /^You took this copy back\. The changes you haven’t accepted are kept until \d{1,2} [A-Z][a-z]+\.$/
+  );
+  assert.deepEqual(await texts(page, 'list', '[data-folder=copy-harbor] .copy swc-button'), []);
+  assert.equal(
+    await page.evaluate(
+      () => !!window.at('list', '[data-folder=copy-harbor] [data-action=accept-all]')
+    ),
+    true
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('updating a copy shows what is newer first, and sends the confirmed secrets', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => {
+    window.use(
+      {
+        preview: () =>
+          window.preview({
+            path: '/work/docs',
+            newer: [
+              { path: 'plans/a.md', status: 'modified' },
+              { path: 'b.md', status: 'added' },
+              { path: 'c.md', status: 'deleted' },
+              { path: 'd.md', status: 'moved' },
+            ],
+            moreNewer: 6,
+            left: [
+              window.secret('.env', { handle: 's1' }),
+              window.secret('b.pem', { handle: 's2' }),
+            ],
+          }),
+      },
+      [window.folder()]
+    );
+    window.app.show('guest-files');
+    return true;
+  });
+  await click(page, 'list', '[data-action=update-copy]');
+  await shown(page, 'share', '[data-count]');
+  assert.deepEqual(await texts(page, 'share', '#title, h3, h4, [data-newer] li, [data-count]'), [
+    'Update the copy of docs',
+    'Newer in your folder',
+    'a.mdChanged · plans',
+    'b.mdAdded',
+    'c.mdDeleted',
+    'd.mdUnknown change',
+    '3 files (2 KB) are copied.',
+    'What stays out',
+    'Files and folders that may hold secrets (2)',
+  ]);
+  assert.equal(
+    await text(page, 'share', '[data-newer] p'),
+    'If Mara changed one of these files too, it isn’t replaced. Your version is put beside it.'
+  );
+  assert.equal(await text(page, 'share', '[data-more-newer]'), 'and 6 more');
+  assert.equal(await text(page, 'share', '[data-fact=unchecked]'), unchecked);
+  assert.deepEqual(await switches(page, 'share'), [false, false]);
+  await turn(page, 'share', 'b.pem');
+  await confirmed(page);
+  await send(page, 'share');
+  await gone(page, 'share');
+  assert.deepEqual(await calls(page, 'offered', 'preview', 'add', 'update'), [
+    ['preview', 'cone-sliccy', '/work/docs', 'f1'],
+    ['update', 'f1', { preview: 'p1', secrets: ['s2'] }],
+  ]);
+
+  await page.evaluate(() => {
+    window.model.guestFolders.answers.preview = () =>
+      window.preview({ files: 0, bytes: 0, handle: undefined });
+    return true;
+  });
+  await click(page, 'list', '[data-action=update-copy]');
+  await shown(page, 'share', '[data-count]');
+  assert.equal(
+    await text(page, 'share', '[data-count]'),
+    'Nothing in your folder is newer than the copy.'
+  );
+  assert.equal(await page.evaluate(() => !!window.at('share', '[data-action=share-send]')), false);
+  assert.deepEqual(page.errors, []);
+});
+
+test('sharing, updating and taking back work in the demo from start to end', async (t) => {
+  const page = await start(t);
+  await fromRow(page);
+  await pick(page, 'share', '/workspace/harbor-site');
+  await send(page, 'share');
+  await gone(page, 'share');
+  await shown(page, 'list', '[data-folder][data-state=copying]');
+  await shown(page, 'list', '[data-folder][data-state=ready]');
+  const id = await page.evaluate(() => window.at('list', '[data-folder]').dataset.folder);
+  await page.evaluate((id) => {
+    window.model.guestFolders.edit(id, 'docs/plan.md', 'Mara’s plan\n', { before: 'plan\n' });
+    window.model.guestFolders.edit(id, 'docs/new.md', 'new\n');
+    return true;
+  }, id);
+  await click(page, 'list', '[data-action=update-copy]');
+  await send(page, 'share');
+  await gone(page, 'share');
+  await shown(page, 'list', '[data-state=updating]');
+  await shown(page, 'list', '[data-state=ready] [data-blocked=owner-changed]');
+  await click(page, 'list', '[data-action=take-back]');
+  await confirmed(page);
+  await shown(page, 'list', '[data-state=kept]');
+  assert.deepEqual(
+    await page.evaluate(() => window.all('list', 'li[data-path]').map((row) => row.dataset.path)),
+    ['docs/plan.md', 'docs/new.md']
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+for (const [name, folder, kept] of [
+  ['a copy with changes', { changes: ['a.md'] }, true],
+  ['a copy without changes', {}, false],
+  ['only their own folder', { path: null, changes: ['a.md'] }, false],
+  ['a copy taken back before', { state: 'kept', changes: ['a.md'] }, false],
+]) {
+  test(`revoking a guest with ${name} ${kept ? 'says' : 'doesn’t say'} that changes are kept`, async (t) => {
+    const page = await start(t);
+    await page.evaluate((folder) => {
+      const changes = (folder.changes ?? []).map((path) => window.change(path));
+      return window.use({}, [window.folder({ ...folder, changes })]);
+    }, folder);
+    await network(page);
+    await click(page, 'net', '[data-seat=seat-mara] [data-action=revoke-guest]');
+    await page.until(() => !!window.asked());
+    assert.equal(
+      (await page.evaluate(() => window.asked()))[1],
+      `Their link stops working at once. To let them back in, invite them again.${kept ? ' Changes in their copies of folders that you haven’t accepted are kept for 7 days.' : ''}`
+    );
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test('a notice about guest files opens the panel, and offers it only while there is one', async (t) => {
+  const page = await start(t, { 'guest-files': 'taken-back', notices: 'guest-files' });
+  const notice = (selector) =>
+    page.until((selector) => {
+      const node = window.$('slicc-app', 'slicc-dock', 'slicc-chat', 'slicc-notices', selector);
+      node?.click();
+      return !!node;
+    }, selector);
+  await notice('[data-notice^="guest-files:"] [data-action=open-guest-files]');
+  await shown(page, 'list', '[data-folder=copy-harbor]');
+  await page.evaluate(() => {
+    const { guestFolders: _, ...rest } = window.model;
+    window.app.model = rest;
+    return true;
+  });
+  await page.until(() => !window.root.list());
+  await page.until(() => !window.deep('[data-action=open-guest-files]'));
+  assert.deepEqual(page.errors, []);
+});
+
+test('other notices don’t offer the panel', async (t) => {
+  const page = await start(t, { notices: 'storage' });
+  await page.until(
+    () => !!window.$('slicc-app', 'slicc-dock', 'slicc-chat', 'slicc-notices', '[data-notice]')
+  );
+  assert.equal(await page.evaluate(() => !!window.deep('[data-action=open-guest-files]')), false);
+  assert.deepEqual(page.errors, []);
+});
+
+for (const forced of ['none', 'active']) {
+  test(`the steps fit a phone, with the buttons in reach (forced colours ${forced})`, async (t) => {
+    const page = await start(t, {}, { width: 420, height: 860 });
+    await page.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'forced-colors', value: forced }],
+    });
+    t.after(() => page.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => {}));
+    await page.until(() => window.app.screen === 'phone');
+    const fits = () => {
+      const root = window.root.share();
+      const dialog = root.querySelector('dialog');
+      const alert = root.querySelector('sp-alert-dialog');
+      const frame = dialog.getBoundingClientRect();
+      const boxes = [...root.querySelectorAll('.last, [slot=button]')].map((node) =>
+        node.getBoundingClientRect()
+      );
+      return {
+        framed: frame.top >= 0 && frame.left >= 0 && frame.bottom <= innerHeight,
+        inside: boxes.every((box) => box.bottom <= frame.bottom && box.right <= frame.right),
+        wide: [dialog, alert, ...alert.shadowRoot.querySelectorAll('*')]
+          .filter((node) => node.scrollWidth > node.clientWidth && node.clientWidth > 0)
+          .map((node) => node.localName),
+      };
+    };
+    const good = { framed: true, inside: true, wide: [] };
+    await fromRow(page);
+    await shown(page, 'share', '.pick');
+    assert.deepEqual(await page.evaluate(fits), good);
+    await pick(page, 'share', '/workspace/harbor');
+    await shown(page, 'share', '[data-count]');
+    await turn(page, 'share', '.env.local');
+    await confirmed(page);
+    await shown(page, 'share', '[data-secrets-on="1"]');
+    assert.deepEqual(await page.evaluate(fits), good);
+    assert.deepEqual(page.errors, []);
+  });
+}

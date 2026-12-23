@@ -2,7 +2,7 @@ import { Emitter } from '../model/emitter.ts';
 import type { Notice, NoticesPort } from '../model/types.ts';
 import type { Clock } from './clock.ts';
 
-export type NoticeScenario = 'storage' | 'mixed' | 'fail' | 'readonly' | 'starting';
+export type NoticeScenario = 'storage' | 'mixed' | 'fail' | 'readonly' | 'starting' | 'guest-files';
 
 export const readOnlyText =
   'Watch only. The SLICC you follow runs a newer version. Update this one to send prompts.';
@@ -10,7 +10,7 @@ export const readOnlyText =
 export const startingText = 'SLICC is installing its agent.';
 
 export const noticeFixtures: Record<
-  'storage' | 'welcome' | 'backup' | 'readonly' | 'starting',
+  'storage' | 'welcome' | 'backup' | 'readonly' | 'starting' | 'guest-files',
   Notice
 > = {
   storage: {
@@ -50,6 +50,13 @@ export const noticeFixtures: Record<
     actions: [],
     dismissible: false,
   },
+  'guest-files': {
+    id: 'guest-files:seat-mara:1766700000000',
+    tone: 'warning',
+    title: 'Mara’s changes are deleted tomorrow',
+    body: 'You haven’t accepted some of the changes in Mara’s copy of harbor. Open Guest files to look at them.',
+    actions: [],
+  },
 };
 
 export class DummyNotices extends Emitter<{ notices: readonly Notice[] }> implements NoticesPort {
@@ -64,7 +71,7 @@ export class DummyNotices extends Emitter<{ notices: readonly Notice[] }> implem
     this.#notices =
       scenario === 'mixed'
         ? [noticeFixtures.storage, noticeFixtures.welcome]
-        : scenario === 'readonly' || scenario === 'starting'
+        : scenario === 'readonly' || scenario === 'starting' || scenario === 'guest-files'
           ? [noticeFixtures[scenario]]
           : scenario === 'fail'
             ? [noticeFixtures.storage, noticeFixtures.backup]
