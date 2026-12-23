@@ -1188,6 +1188,52 @@ test('Take back asks first, stays pending until it is done, and then says so', a
   assert.deepEqual(page.errors, []);
 });
 
+test('taking back a copy that failed says that programs may stop, and takes it back', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => {
+    window.use({ takeBack: () => window.model.guestFolders.set([]) }, [
+      window.folder({ state: 'failed', note: 'The disk is full.' }),
+    ]);
+    window.app.show('guest-files');
+    return true;
+  });
+  await click(page, 'list', '[data-action=take-back]');
+  await page.until(() => !!window.asked());
+  assert.deepEqual((await page.evaluate(() => window.asked())).slice(0, 2), [
+    'Take back the copy of docs?',
+    'The programs that Mara is running may stop, and the copy goes away. Changes you haven’t accepted are kept for 7 days.',
+  ]);
+  await confirmed(page);
+  await shown(page, 'list', '[data-empty]');
+  assert.deepEqual(await calls(page, 'takeBack'), [['takeBack', 'f1']]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('changes a guest made before a copy was cancelled stay, and can be accepted', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => {
+    const kept = window.folder({
+      state: 'kept',
+      until: Date.UTC(2027, 0, 4, 12),
+      changes: [window.change('a.md', { handle: 'h' })],
+    });
+    window.use({ takeBack: () => window.model.guestFolders.set([kept]) }, [
+      window.folder({ state: 'copying' }),
+    ]);
+    window.app.show('guest-files');
+    return true;
+  });
+  await click(page, 'list', '[data-action=cancel-copy]');
+  await shown(page, 'list', '[data-state=kept]');
+  assert.deepEqual(await texts(page, 'list', '.line'), [
+    'You took this copy back. The changes you haven’t accepted are kept until 4 January.',
+  ]);
+  assert.deepEqual(await texts(page, 'list', '.copy swc-button'), []);
+  await click(page, 'list', 'li[data-path="a.md"] [data-action=accept]');
+  await page.until(() => window.calls('accept').length === 1);
+  assert.deepEqual(page.errors, []);
+});
+
 test('updating a copy shows what is newer first, and sends the confirmed secrets', async (t) => {
   const page = await start(t);
   await page.evaluate(() => {
