@@ -71,7 +71,8 @@ const blockedWords: Record<GuestFileBlock | 'unknown', string> = {
   special: 'It isn’t an ordinary file, so it can’t be accepted.',
   git: 'It’s part of a .git folder, so it can’t be accepted.',
   name: 'Its name isn’t allowed, so it can’t be accepted.',
-  clash: 'Its name clashes with another file or folder, so it can’t be accepted.',
+  clash:
+    'Another file or folder there has this name, or differs only in upper and lower case, so it can’t be accepted.',
   large: 'It’s over 25 MB, so it can’t be accepted.',
   unreadable: 'It couldn’t be read, so it can’t be accepted.',
   unknown: 'It can’t be accepted here.',
@@ -187,6 +188,15 @@ export function failures(value: GuestFilesOutcome): Array<{ path: string; why: s
 
 export function placed(folder: FolderView, path: string): string {
   return folder.into === null ? path : `${folder.into.replace(/\/+$/, '')}/${path}`;
+}
+
+const parts = (path: string): string => `${path.replace(/\/+$/, '')}/`;
+
+export const linkedLine =
+  'This folder is linked from outside SLICC. Accepting changes the real files there.';
+
+export function linked(model: SliccModel | null | undefined, path: string): boolean {
+  return (model?.files.mounts?.() ?? []).some((mount) => parts(path).startsWith(parts(mount)));
 }
 
 export const baseOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1) || path;

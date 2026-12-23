@@ -23,6 +23,7 @@ export type GuestFilesScenario =
   | 'failed'
   | 'copying'
   | 'copies'
+  | 'linked'
   | 'many'
   | 'refused'
   | 'changing'
@@ -51,6 +52,7 @@ export interface GuestFilesCall {
 const day = 24 * 3_600_000;
 
 export const guestDestination = '/workspace/harbor';
+export const linkedDestination = '/mnt/harbor';
 
 export const guestFilesRefused = 'Your own file changed after you looked. Open it again.';
 export const guestFilesChanged = 'Mara changed this file in the meantime, so it wasn’t accepted.';
@@ -136,9 +138,9 @@ const ordinary: GuestFileDraft[] = [
     after: '# Plan\n\n1. Tide times on every forecast page.\n2. A page for the ferry.\n',
   },
   {
-    path: 'docs/winter-notes.md',
-    before: '# Winter\n\nThe outer pier closes in January.\n',
-    after: null,
+    path: 'docs/ferry.md',
+    before: null,
+    after: '# Ferry\n\nThe first boat leaves at six.\n',
   },
   {
     path: 'src/lib/tides.ts',
@@ -149,27 +151,28 @@ const ordinary: GuestFileDraft[] = [
   { path: 'static/pier.png', status: 'added', problem: 'not-text', size: 245_760 },
 ];
 
-const blocks: GuestFileBlock[] = [
-  'owner-changed',
-  'link',
-  'special',
-  'git',
-  'name',
-  'clash',
-  'large',
-  'unreadable',
-];
+const removed: GuestFileDraft = {
+  path: 'docs/winter-notes.md',
+  before: '# Winter\n\nThe outer pier closes in January.\n',
+  after: null,
+};
 
-const blockedPaths: Record<GuestFileBlock, string> = {
-  'owner-changed': 'src/routes/forecast.ts',
+const overtaken: GuestFileDraft = {
+  path: 'src/routes/forecast.ts',
+  before: 'export const pages = 1;\n',
+  after: 'export const pages = 2;\n',
+  blocked: 'owner-changed',
+};
+
+const blockedPaths = {
   link: 'data/latest',
   special: 'run/harbor.sock',
   git: 'vendor/tides/.git/config',
-  name: 'docs/ferry .md',
+  name: 'docs/ferry\u200b.md',
   clash: 'docs/Plan.md',
   large: 'video/pier-timelapse.mp4',
   unreadable: 'docs/private.md',
-};
+} satisfies Partial<Record<GuestFileBlock, string>>;
 
 const blocking: GuestFileDraft[] = [
   { path: 'CLAUDE.md', look: 'steers', status: 'added', problem: 'too-large', size: 1_572_864 },
@@ -181,12 +184,12 @@ const blocking: GuestFileDraft[] = [
     after: 'HARBOR=porto\nTIDES=on\n',
     secret: true,
   },
-  ...blocks.map(
-    (blocked): GuestFileDraft => ({
-      path: blockedPaths[blocked],
-      before: blocked === 'owner-changed' ? 'export const pages = 1;\n' : null,
-      after: blocked === 'owner-changed' ? 'export const pages = 2;\n' : 'pier\n',
-      blocked,
+  ...Object.entries(blockedPaths).map(
+    ([blocked, path]): GuestFileDraft => ({
+      path,
+      before: null,
+      after: 'pier\n',
+      blocked: blocked as GuestFileBlock,
       ...(blocked === 'large' ? { size: 31_457_280 } : {}),
     })
   ),
@@ -204,8 +207,9 @@ const hiding: GuestFileDraft[] = [
   },
   {
     path: 'docs/ferry\u00a0times\u200b.md',
-    before: 'Ferry times\r\n',
+    before: null,
     after: 'Ferry times\n',
+    blocked: 'name',
   },
 ];
 
@@ -238,6 +242,18 @@ const long: GuestFileDraft[] = [
   { path: 'data/zeros.js', look: 'runs', before: null, after: lines(60_000, () => '0') },
 ];
 
+const copied: Partial<Record<GuestFilesScenario, readonly GuestFileDraft[]>> = {
+  copying: [],
+  copies: [
+    ...steering.slice(0, 1),
+    ...running.slice(1),
+    ...ordinary.slice(0, 1),
+    removed,
+    ...ordinary.slice(2),
+  ],
+  blocked: [overtaken],
+};
+
 const drafts: Record<GuestFilesScenario, readonly GuestFileDraft[]> = {
   on: [...steering, ...running, ...ordinary],
   none: [],
@@ -246,7 +262,8 @@ const drafts: Record<GuestFilesScenario, readonly GuestFileDraft[]> = {
   kept: [...running.slice(1), ...ordinary],
   failed: [],
   copying: [],
-  copies: [...steering.slice(0, 1), ...ordinary],
+  copies: [...steering.slice(1), ...ordinary.slice(1, 2)],
+  linked: [...steering, ...running, ...ordinary],
   many,
   refused: [...steering.slice(0, 1), ...ordinary],
   changing: [...steering.slice(0, 1), ...ordinary.slice(0, 1)],
@@ -260,6 +277,7 @@ interface Entry extends GuestFileDraft {
 
 interface Holder {
   folder: Omit<GuestFolder, 'changes' | 'more'>;
+  base: string;
   entries: Map<string, Entry>;
 }
 
@@ -288,8 +306,17 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
     if (scenario === 'many') this.limit = 16;
     const ended = scenario === 'kept' ? Date.now() - day : null;
     const seat = { id: 'seat-mara', label: 'Mara', agentId: 'cone-sliccy', ended };
-    const placed = scenario !== 'place';
-    if (scenario === 'copies' || scenario === 'copying')
+    const base = scenario === 'linked' ? linkedDestination : guestDestination;
+    if (scenario === 'linked')
+      void files.attach(
+        linkedDestination,
+        '/Users/you/harbor',
+        Object.fromEntries(
+          drafts.linked.flatMap(({ path, before }) => (before ? [[path, before]] : []))
+        )
+      );
+    const copy = copied[scenario];
+    if (copy)
       this.#hold(
         {
           id: 'copy-harbor',
@@ -299,7 +326,8 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
           state: scenario === 'copying' ? 'copying' : 'ready',
           ...(scenario === 'copying' ? { progress: { done: 120, total: 480 } } : {}),
         },
-        scenario === 'copying' ? [] : steering.slice(1)
+        guestDestination,
+        copy
       );
     if (scenario === 'copying') return;
     this.#hold(
@@ -307,21 +335,26 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
         id: 'own-mara',
         seat,
         path: null,
-        into: placed ? guestDestination : null,
+        into: scenario === 'place' ? null : base,
         state: scenario === 'kept' ? 'kept' : scenario === 'failed' ? 'failed' : 'ready',
-        ...(ended ? { until: ended + 31 * day } : {}),
+        ...(ended ? { until: ended + 7 * day } : {}),
         ...(scenario === 'failed' ? { note: guestFilesLost } : {}),
       },
+      base,
       drafts[scenario]
     );
   }
 
-  #hold(folder: Holder['folder'], entries: readonly GuestFileDraft[]): void {
+  #hold(folder: Holder['folder'], base: string, entries: readonly GuestFileDraft[]): void {
     const stored = entries.map((entry): [string, Entry] => [
       entry.path,
       { ...entry, revision: ++this.#revision },
     ]);
-    this.#holders.set(folder.id, { folder, entries: new Map(stored) });
+    this.#holders.set(folder.id, { folder, base, entries: new Map(stored) });
+  }
+
+  #compared({ folder, base }: Holder, entry: Entry): Entry {
+    return folder.into === base ? entry : { ...entry, before: null, status: 'added' };
   }
 
   #holder(id: string): Holder {
@@ -341,7 +374,8 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
     return `handle-${entry.revision}-${holder.folder.into}`;
   }
 
-  #change(holder: Holder, entry: Entry): GuestChange {
+  #change(holder: Holder, stored: Entry): GuestChange {
+    const entry = this.#compared(holder, stored);
     const { path, before = null, after = null, look = null, blocked, problem } = entry;
     const text = after ?? before ?? '';
     const handle =
@@ -384,7 +418,13 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
       void this.#clock.sleep(80).then(() => this.edit(id, path, `${read.after}\nOne more line.\n`));
     const handle = this.#handle(holder, read);
     const locked = this.#locked(read);
-    const { before = null, after = null, problem, executable, secret } = read;
+    const {
+      before = null,
+      after = null,
+      problem,
+      executable,
+      secret,
+    } = this.#compared(holder, read);
     return {
       version: `version-${read.revision}`,
       before: locked ? null : before,

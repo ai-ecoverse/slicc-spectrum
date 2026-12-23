@@ -27,6 +27,8 @@ import {
   files,
   folderIn,
   foldersOf,
+  linked,
+  linkedLine,
   name,
   placed,
   type Section,
@@ -44,6 +46,11 @@ export const sectionTitles: Record<Section, string> = {
   runs: 'Files that run, or change what runs',
   rest: 'Other files',
 };
+
+export const hiddenLine = 'Hidden files at the top of their folder aren’t listed.';
+
+export const partlyLinkedLine =
+  'Some of these files go to a folder that is linked from outside SLICC. Accepting changes the real files there.';
 
 export const discardedLine =
   'Discarded files aren’t deleted. A file comes back here when the guest changes it.';
@@ -63,7 +70,8 @@ function moreLine(amount: number, listed: number): string {
 export function acceptQuestion(
   folder: FolderView,
   picked: readonly FileView[],
-  left: number
+  left: number,
+  outside = ''
 ): ConfirmOptions {
   const parts = (['added', 'modified', 'deleted'] as const)
     .map((status) => ({
@@ -83,7 +91,7 @@ export function acceptQuestion(
         : ` ${left} more files have to be opened first, so they stay here.`;
   return {
     title: `Accept ${files(picked.length)}?`,
-    body: `In ${isolated(folder.into as string)}, ${list(parts)}.${stay}`,
+    body: `In ${isolated(folder.into as string)}, ${list(parts)}.${outside && ` ${outside}`}${stay}`,
     action: 'Accept all',
     variant: picked.some((file) => file.status === 'deleted') ? 'destructive' : 'confirmation',
   };
@@ -379,7 +387,12 @@ export class SliccGuestFiles extends ModelElement {
     const rest = folder.files.filter((file) => sectionOf(file) === 'rest');
     const picked = rest.filter((file) => file.handle);
     const left = rest.filter((file) => !file.handle && !file.blocked).length;
-    if (await confirm(acceptQuestion(folder, picked, left)))
+    const outside = linked(this.model, folder.into as string)
+      ? linkedLine
+      : picked.some((file) => linked(this.model, placed(folder, file.path)))
+        ? partlyLinkedLine
+        : '';
+    if (await confirm(acceptQuestion(folder, picked, left, outside)))
       await this.#answer('accept', folder, picked);
   }
 
@@ -543,6 +556,7 @@ export class SliccGuestFiles extends ModelElement {
       ${shown ? this.#placing(folder) : nothing}
       ${this.#lost(folder)}
       ${shown ? (['steers', 'runs', 'rest'] as const).map((section) => this.#part(folder, section)) : nothing}
+      ${shown && path === null ? html`<p class="line" data-hidden-files>${hiddenLine}</p>` : nothing}
       ${shown && odd ? html`<p class="line" data-odd=${odd}>${files(odd)} can’t be shown here.</p>` : nothing}
     </section>`;
   }

@@ -24,6 +24,8 @@ import {
   failures,
   foldersOf,
   type LookView,
+  linked,
+  linkedLine,
   lookView,
   name,
   placed,
@@ -247,6 +249,7 @@ export class SliccGuestFile extends ThemedElement {
     return [
       ...super.subscribe(model),
       ...(model.guestFolders ? [model.guestFolders.on('folders', update)] : []),
+      model.files.on('mounts', update),
       ...(model.vault ? [model.vault.on('status', () => this.#vault(model.vault))] : []),
       ...onWatch(model, update),
     ];
@@ -497,6 +500,7 @@ export class SliccGuestFile extends ThemedElement {
             <swc-button size="s" variant="secondary" fill-style="outline" data-action="choose-place" @click=${this.#choose}>Choose a folder</swc-button>`
           : html`<p data-fact="place" data-effect=${effect}>${effects[effect]}<span class="at">${name(placed(folder, file.path))}</span></p>`
       }
+      ${folder.into !== null && linked(this.model, placed(folder, file.path)) ? this.#warn(linkedLine, 'linked') : nothing}
       ${executable ? this.#warn(executable, 'executable') : nothing}
       ${look.redacted ? this.#info('Secrets are replaced in this view. If a secret changed, that doesn’t show as a change.', 'redacted') : nothing}
       ${text.hidden ? this.#info('This file has hidden characters or unusual spaces. They’re marked in the text.', 'hidden') : nothing}

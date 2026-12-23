@@ -45,6 +45,7 @@ export {
   guestFilesLost,
   guestFilesRefused,
   guestPlaceRefused,
+  linkedDestination,
 } from './dummy/guest-files.ts';
 export type { GuestsScenario } from './dummy/guests.ts';
 export {

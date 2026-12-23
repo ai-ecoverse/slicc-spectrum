@@ -189,7 +189,7 @@ Every `createDummyModel` option is also a query parameter on `/ui/`, so `createD
 | `approvals`, `asks` | waiting requests: sudo by verdict level, guests, tray, click, capture, extension, and `history` for the Approvals panel |
 | `vault`, `accounts`, `providers`, `login`, `mcp` | secrets, accounts, model providers, sign-ins and MCP servers |
 | `network`, `links`, `tailnet`, `leaders`, `guests` | the Network panel's sections |
-| `guest-files` | files a guest made: `on`, `place`, `blocked`, `kept`, `failed`, `many`, `refused`, `changing`, `hidden` and more |
+| `guest-files` | files a guest made: `on`, `place`, `copies`, `linked`, `blocked`, `kept`, `many`, `refused`, `changing`, `hidden` and more |
 | `updates`, `packages`, `beta` | Install / Update |
 
 The dummy has more scenarios than this table; their names and fixtures are in [`src/dummy/`](src/dummy/).

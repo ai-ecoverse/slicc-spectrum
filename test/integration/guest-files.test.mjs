@@ -7,6 +7,7 @@ const chrome = await launch();
 after(() => chrome.close());
 
 const own = 'own-mara';
+const copy = 'copy-harbor';
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function start(t, query = {}, { width = 1280, height = 800 } = {}) {
@@ -263,7 +264,7 @@ test('files are grouped into those that guide the agent, those that run, and the
         'Other files',
         [
           'plan.md Added · docs · 71 B',
-          'winter-notes.md Deleted · docs · 44 B',
+          'ferry.md Added · docs · 39 B',
           'tides.ts Changed · src/lib · 92 B',
           'pier.png Added · static · 240 KB',
         ],
@@ -287,7 +288,7 @@ test('one guest can have several folders, each with its own group and answers', 
       ])
     ),
     [
-      ['copy-harbor', 'Mara Copy of /workspace/harbor', false, ['steers']],
+      [copy, 'Mara Copy of /workspace/harbor', false, ['steers', 'runs', 'rest']],
       [own, 'Mara Their own folder', true, ['steers', 'rest']],
     ]
   );
@@ -295,7 +296,7 @@ test('one guest can have several folders, each with its own group and answers', 
     window.list().querySelector('[data-folder=copy-harbor] [data-action=discard]')
   );
   await page.until(() => window.calls('discard').length === 1);
-  assert.equal((await page.evaluate(() => window.calls('discard')))[0][0], 'copy-harbor');
+  assert.equal((await page.evaluate(() => window.calls('discard')))[0][0], copy);
   assert.deepEqual(page.errors, []);
 });
 
@@ -339,6 +340,14 @@ test('nothing can be accepted before a folder is chosen, and a refused one says 
   const page = await open(t, 'place');
   const buttons = () => window.list().querySelectorAll('[data-action^=accept]').length;
   assert.equal(await page.evaluate(buttons), 0);
+  assert.deepEqual(
+    await page.evaluate(() => [
+      ...new Set(
+        [...window.list().querySelectorAll('.status')].map((status) => status.textContent)
+      ),
+    ]),
+    ['Added']
+  );
   assert.equal(
     await page.evaluate(() => window.tidy(window.list().querySelector('[data-first]').textContent)),
     'Choose a folder first. Until then you can open and read these files, but not accept them.'
@@ -425,7 +434,7 @@ test('a blocked file says why, and can only be discarded', async (t) => {
       ['name', 'Its name isn’t allowed, so it can’t be accepted.', ['discard']],
       [
         'clash',
-        'Its name clashes with another file or folder, so it can’t be accepted.',
+        'Another file or folder there has this name, or differs only in upper and lower case, so it can’t be accepted.',
         ['discard'],
       ],
       ['large', 'It’s over 25 MB, so it can’t be accepted.', ['discard']],
@@ -530,7 +539,7 @@ test('values it doesn’t know, and entries that don’t fit, never become accep
 });
 
 test('Accept sends the listed handle, and a deletion asks first and names the file', async (t) => {
-  const page = await open(t, 'on');
+  const page = await open(t, 'copies');
   await press(page, () => window.item('docs/plan.md', '[data-action=accept]'));
   await page.until(() => !window.item('docs/plan.md'));
   assert.equal(
@@ -555,14 +564,14 @@ test('Accept sends the listed handle, and a deletion asks first and names the fi
   await confirmed(page);
   await page.until(() => !window.item('docs/winter-notes.md'));
   assert.deepEqual(await page.evaluate(() => window.calls('accept')), [
-    [own, [{ path: 'docs/plan.md', handle: 'handle-5-/workspace/harbor' }]],
-    [own, [{ path: 'docs/winter-notes.md', handle: 'handle-6-/workspace/harbor' }]],
+    [copy, [{ path: 'docs/plan.md', handle: 'handle-3-/workspace/harbor' }]],
+    [copy, [{ path: 'docs/winter-notes.md', handle: 'handle-4-/workspace/harbor' }]],
   ]);
   assert.deepEqual(page.errors, []);
 });
 
 test('Accept all takes what was listed when it asked, and only files with a handle', async (t) => {
-  const page = await open(t, 'on');
+  const page = await open(t, 'copies');
   await press(page, () => window.section('rest').querySelector('[data-action=accept-all]'));
   await page.until(() => !!window.asked());
   assert.deepEqual(await page.evaluate(() => window.asked()), [
@@ -573,17 +582,17 @@ test('Accept all takes what was listed when it asked, and only files with a hand
     window.model.guestFolders.edit(id, 'docs/late.md', 'late\n');
     window.model.guestFolders.edit(id, 'docs/plan.md', 'another plan\n');
     return true;
-  }, own);
+  }, copy);
   await page.until(() => !!window.item('docs/late.md'));
   await confirmed(page);
   await page.until(() => !window.item('src/lib/tides.ts'));
   assert.deepEqual(await page.evaluate(() => window.calls('accept')), [
     [
-      own,
+      copy,
       [
-        { path: 'docs/plan.md', handle: 'handle-5-/workspace/harbor' },
-        { path: 'docs/winter-notes.md', handle: 'handle-6-/workspace/harbor' },
-        { path: 'src/lib/tides.ts', handle: 'handle-7-/workspace/harbor' },
+        { path: 'docs/plan.md', handle: 'handle-3-/workspace/harbor' },
+        { path: 'docs/winter-notes.md', handle: 'handle-4-/workspace/harbor' },
+        { path: 'src/lib/tides.ts', handle: 'handle-5-/workspace/harbor' },
       ],
     ],
   ]);
@@ -595,6 +604,88 @@ test('Accept all takes what was listed when it asked, and only files with a hand
   assert.equal(await page.evaluate(() => !!window.item('docs/late.md')), true);
   assert.deepEqual(page.errors, []);
 });
+
+test('a guest’s own folder says that hidden files at its top aren’t listed', async (t) => {
+  const page = await open(t, 'copies');
+  assert.deepEqual(
+    await page.evaluate(() =>
+      [...window.list().querySelectorAll('.folder')].map((group) => [
+        group.dataset.folder,
+        group.querySelector('[data-hidden-files]')?.textContent ?? null,
+      ])
+    ),
+    [
+      [copy, null],
+      [own, 'Hidden files at the top of their folder aren’t listed.'],
+    ]
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+const outside = 'This folder is linked from outside SLICC. Accepting changes the real files there.';
+
+test('a destination linked from outside SLICC says so, in the opened file and before Accept all', async (t) => {
+  const page = await open(t, 'linked');
+  await page.until(() => window.model.files.mounts?.().includes('/mnt/harbor'));
+  await openFile(page, 'src/lib/tides.ts');
+  assert.deepEqual(
+    await page.evaluate(() => [
+      window.said('[data-fact=place]'),
+      window.said('[data-fact=linked]'),
+    ]),
+    ['Accepting this replaces your file: /mnt/harbor/src/lib/tides.ts', outside]
+  );
+  await press(page, () => window.section('rest').querySelector('[data-action=accept-all]'));
+  await page.until(() => !!window.asked());
+  assert.deepEqual(await page.evaluate(() => window.asked()), [
+    'Accept 3 files?',
+    `In /mnt/harbor, 2 files are added and 1 is changed. ${outside} 1 more file has to be opened first, so it stays here.`,
+  ]);
+  await page.evaluate(() => {
+    window.question().querySelector('[data-cancel]').click();
+    void window.model.files.eject('/mnt/harbor');
+    return true;
+  });
+  await page.until(() => window.said('[data-fact=linked]') === null);
+  assert.deepEqual(page.errors, []);
+});
+
+for (const [into, path, inFile, inQuestion] of [
+  ['/mnt/harbor', 'a.md', outside, outside],
+  ['/mnt/harbor/docs/', 'a.md', outside, outside],
+  ['/mnt/harbor-2', 'a.md', null, null],
+  ['/mnt', 'harbor-2/a.md', null, null],
+  [
+    '/mnt',
+    'harbor/a.md',
+    outside,
+    'Some of these files go to a folder that is linked from outside SLICC. Accepting changes the real files there.',
+  ],
+]) {
+  test(`with /mnt/harbor linked, ${path} for ${into} ${inFile ? 'is' : 'isn’t'} outside`, async (t) => {
+    const page = await open(t, 'none');
+    await page.evaluate(
+      async (into, path) => {
+        await window.model.files.attach('/mnt/harbor', '/Users/you/harbor', { 'pier.md': 'pier' });
+        const changes = [path, 'other.md'].map((at) => window.change(at, { handle: 'h' }));
+        return window.use([window.folder(changes, { into })], {
+          [path]: { version: 'v1', before: 'a\n', after: 'b\n', handle: 'h' },
+        });
+      },
+      into,
+      path
+    );
+    await openFile(page, path);
+    assert.equal(await page.evaluate(() => window.said('[data-fact=linked]')), inFile);
+    await press(page, () => window.list().querySelector('[data-action=accept-all]'));
+    await page.until(() => !!window.asked());
+    assert.equal(
+      (await page.evaluate(() => window.asked()))[1],
+      [`In ${into}, 2 files are changed.`, inQuestion].filter(Boolean).join(' ')
+    );
+    assert.deepEqual(page.errors, []);
+  });
+}
 
 test('files that didn’t fit are counted per section and never accepted along', async (t) => {
   const page = await open(t, 'many');
@@ -648,7 +739,7 @@ test('a refused file says why on its row, and a refused call says so once for th
         line.textContent.trim(),
       ])
     ),
-    ['docs/plan.md', 'docs/winter-notes.md', 'src/lib/tides.ts'].map((path) => [
+    ['docs/plan.md', 'docs/ferry.md', 'src/lib/tides.ts'].map((path) => [
       path,
       'Your own file changed after you looked. Open it again.',
     ])
@@ -766,7 +857,7 @@ for (const [path, line, removed, added] of [
   ],
 ]) {
   test(`an opened file says where it goes and shows what changes: ${path}`, async (t) => {
-    const page = await open(t, 'on');
+    const page = await open(t, 'copies');
     await openFile(page, path);
     await page.until(
       () => window.lines('change-addition').length + window.lines('change-deletion').length > 0
@@ -780,7 +871,7 @@ for (const [path, line, removed, added] of [
 }
 
 test('a deletion asks in the opened file too', async (t) => {
-  const page = await open(t, 'on');
+  const page = await open(t, 'copies');
   await openFile(page, 'docs/winter-notes.md');
   await ready(page);
   await inFile(page, '[data-action=accept]');
@@ -1326,19 +1417,63 @@ test('hidden characters are marked in unchanged lines too, once those are shown'
   assert.deepEqual(page.errors, []);
 });
 
+test('every code point the agent treats as invisible is marked, in names and in the comparison', async (t) => {
+  const page = await open(t, 'none');
+  const invisible = /[\p{Default_Ignorable_Code_Point}--[\u200C\u200D\uFE0E\uFE0F\uFEFF]]/v;
+  const chars = [];
+  for (let code = 0; code <= 0x10ffff; code++) {
+    const char = code >= 0xd800 && code <= 0xdfff ? '' : String.fromCodePoint(code);
+    if (invisible.test(char)) chars.push(char);
+  }
+  assert.ok(chars.length > 4000, String(chars.length));
+  const codes = chars.map(
+    (char) => `U+${char.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`
+  );
+  const path = chars.join('-');
+  await page.evaluate(
+    (path, after) =>
+      window.use([window.folder([window.change(path)])], {
+        [path]: { version: 'v1', before: null, after, handle: 'h' },
+      }),
+    path,
+    chars.map((char) => `x${char}y\n`).join('')
+  );
+  await openFile(page, path);
+  await page.until((count) => window.lines('change-addition').length === count, chars.length);
+  const seen = await page.evaluate((path) => {
+    const marks = (root) => [...root.querySelectorAll('.control, .mark')].map((m) => m.textContent);
+    return {
+      row: marks(window.item(path, '.name')),
+      bar: marks(window.file().querySelector('[data-path]')),
+      lines: [...window.compared().querySelectorAll('[data-line]')].map((line) => [
+        line.textContent.trim(),
+        line.querySelectorAll('.mark').length,
+      ]),
+    };
+  }, path);
+  assert.deepEqual(seen.row, codes);
+  assert.deepEqual(seen.bar, codes);
+  assert.deepEqual(
+    seen.lines,
+    codes.map((code) => [`x${code}y`, 1])
+  );
+  assert.deepEqual(page.errors, []);
+});
+
 test('line feeds, tabs and the joiners inside a real emoji stay plain, and nothing else does', async (t) => {
   const page = await open(t, 'none');
   const plain = ['\tindented', '\u{1F469}\u200d\u{1F4BB} works', '\u2764\ufe0f and 1\ufe0f\u20e3'];
   const odd = ['\u{1F600}\u200d\u{1F600}', 'a\ufe0f', '\u{1F600}\ufe0f'];
+  const tags = [0xe0067, 0xe0062, 0xe0065, 0xe006e, 0xe0067, 0xe007f];
   await page.evaluate(
     (after) =>
       window.use([window.folder([window.change('a.txt', { status: 'added' })])], {
         'a.txt': { version: 'v1', before: null, after, handle: 'h' },
       }),
-    `${[...plain, ...odd, 'U+200B', '\ue000'].join('\r\n')}\r\n`
+    `${[...plain, ...odd, 'U+200B', '\ue000', `\u{1F3F4}${String.fromCodePoint(...tags)}`].join('\r\n')}\r\n`
   );
   await openFile(page, 'a.txt');
-  await page.until(() => window.lines('change-addition').length === 8);
+  await page.until(() => window.lines('change-addition').length === 9);
   assert.deepEqual(
     await page.evaluate(() =>
       [...window.compared().querySelectorAll('[data-line]')].map((row) => [
@@ -1353,6 +1488,7 @@ test('line feeds, tabs and the joiners inside a real emoji stay plain, and nothi
       ['\u{1F600}U+FE0F', 1],
       ['U+200B', 0],
       ['\ue000', 0],
+      [`\u{1F3F4}${tags.map((tag) => `U+${tag.toString(16).toUpperCase()}`).join('')}`, 6],
     ]
   );
   assert.deepEqual(page.errors, []);
