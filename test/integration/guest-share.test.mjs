@@ -1075,6 +1075,7 @@ test('while a copy is updated nothing can be cancelled, taken back, accepted or 
           window.change('a.md', { handle: 'h' }),
           window.change('run.sh', { look: 'runs' }),
           window.change('mine.md', { blocked: 'not-copied' }),
+          window.change('old.md', { status: 'deleted', handle: 'h' }),
         ],
       }),
     ]);
@@ -1090,9 +1091,9 @@ test('while a copy is updated nothing can be cancelled, taken back, accepted or 
     await page.evaluate(() =>
       window.all('list', '[data-action]').map((button) => button.dataset.action)
     ),
-    ['open-guest-file', 'open-guest-file', 'open-guest-file']
+    ['open-guest-file', 'open-guest-file', 'open-guest-file', 'open-guest-file']
   );
-  assert.equal(await text(page, 'list', '.summary'), '3 files waiting');
+  assert.equal(await text(page, 'list', '.summary'), '4 files waiting');
   assert.equal(
     await text(page, 'list', '[data-blocked=not-copied] [data-why]'),
     'You have a file with this name that wasn’t copied, so this one can’t be accepted.'

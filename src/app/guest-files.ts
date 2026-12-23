@@ -21,7 +21,9 @@ import {
   blockedLine,
   changesIn,
   dateOf,
+  deleteLabel,
   deletion,
+  deletions,
   type FileView,
   type FolderView,
   failures,
@@ -31,7 +33,9 @@ import {
   linked,
   linkedLine,
   listable,
+  movedLine,
   name,
+  number,
   placed,
   type Section,
   sectionOf,
@@ -49,12 +53,16 @@ export const sectionTitles: Record<Section, string> = {
   steers: 'Files that guide the agent',
   runs: 'Files that run, or change what runs',
   rest: 'Other files',
+  deleted: 'Deleted files',
 };
 
 export const hiddenLine = 'Hidden files at the top of their folder aren’t listed.';
 
 export const partlyLinkedLine =
   'Some of these files go to a folder that is linked from outside SLICC. Accepting changes the real files there.';
+
+export const partlyLinkedDeletions =
+  'Some of these files are in a folder that is linked from outside SLICC. Accepting changes the real files there.';
 
 export const discardedLine =
   'Discarded files aren’t deleted. A file comes back here when the guest changes it.';
@@ -67,7 +75,7 @@ const keyOf = (folder: string, path: string): string => JSON.stringify([folder, 
 
 function moreLine(amount: number, listed: number): string {
   return listed
-    ? `and ${amount} more. They show once you’ve answered some of these.`
+    ? `and ${number(amount)} more. They show once you’ve answered some of these.`
     : `${files(amount)}. They show once you’ve answered some of the others.`;
 }
 
@@ -77,7 +85,7 @@ export function acceptQuestion(
   left: number,
   outside = ''
 ): ConfirmOptions {
-  const parts = (['added', 'modified', 'deleted'] as const)
+  const parts = (['added', 'modified'] as const)
     .map((status) => ({
       word: statusWords[status].toLowerCase(),
       amount: picked.filter((file) => file.status === status).length,
@@ -97,7 +105,7 @@ export function acceptQuestion(
     title: `Accept ${files(picked.length)}?`,
     body: `In ${isolated(folder.into as string)}, ${list(parts)}.${outside && ` ${outside}`}${stay}`,
     action: 'Accept all',
-    variant: picked.some((file) => file.status === 'deleted') ? 'destructive' : 'confirmation',
+    variant: 'confirmation',
   };
 }
 
@@ -398,7 +406,7 @@ export class SliccGuestFiles extends ModelElement {
   }
 
   async #accept(folder: FolderView, file: FileView): Promise<void> {
-    if (file.status === 'deleted' && !(await confirm(deletion(placed(folder, file.path))))) return;
+    if (file.status === 'deleted' && !(await confirm(deletion(folder, file)))) return;
     await this.#answer('accept', folder, [file]);
   }
 
@@ -410,12 +418,20 @@ export class SliccGuestFiles extends ModelElement {
       await this.#answer('accept', folder, picked);
   }
 
-  #outside(folder: FolderView, picked: readonly FileView[]): string {
+  async #deleteAll(folder: FolderView, picked: readonly FileView[]): Promise<void> {
+    const outside = this.#outside(folder, picked, partlyLinkedDeletions);
+    if (await confirm(deletions(folder, picked, outside)))
+      await this.#answer('accept', folder, picked);
+  }
+
+  #outside(
+    folder: FolderView,
+    picked: readonly FileView[],
+    partly: string = partlyLinkedLine
+  ): string {
     if (folder.into === null) return '';
     if (linked(this.model, folder.into)) return linkedLine;
-    return picked.some((file) => linked(this.model, placed(folder, file.path)))
-      ? partlyLinkedLine
-      : '';
+    return picked.some((file) => linked(this.model, placed(folder, file.path))) ? partly : '';
   }
 
   #linked(folder: FolderView): TemplateResult | typeof nothing {
@@ -551,7 +567,8 @@ export class SliccGuestFiles extends ModelElement {
     const label = shownLabel(baseOf(path));
     const where = folderIn(path);
     const size = sizeOf(file);
-    const opens = sectionOf(file) === 'rest' && !file.handle && !blocked && folder.into !== null;
+    const opens = file.look === null && !file.handle && !blocked && folder.into !== null;
+    const moved = movedLine(file);
     return html`<li data-path=${path} data-blocked=${blocked ?? nothing}>
       <button type="button" class="open" data-action="open-guest-file" @click=${() => this.#open(folder, file)}>
         <span class="name">${name(baseOf(path))}</span>
@@ -561,6 +578,7 @@ export class SliccGuestFiles extends ModelElement {
         ${port?.accept && file.handle ? html`<swc-action-button size="s" quiet data-action="accept" accessible-label=${`Accept ${label}`} ?disabled=${busy} @click=${() => this.#accept(folder, file)}>Accept</swc-action-button>` : nothing}
         ${port?.discard && file.version ? html`<swc-action-button size="s" quiet data-action="discard" accessible-label=${`Discard ${label}`} ?disabled=${busy} @click=${() => this.#answer('discard', folder, [file])}>Discard</swc-action-button>` : nothing}
       </span>
+      ${moved === nothing ? nothing : html`<p class="hint" data-moved>${moved}</p>`}
       ${blocked ? html`<p class="why" data-why><swc-icon-alert-triangle size="s" aria-hidden="true"></swc-icon-alert-triangle><span>${blockedLine(blocked)}</span></p>` : nothing}
       ${opens && port?.accept ? html`<p class="hint" data-opens>Open it to accept it.</p>` : nothing}
       ${error ? html`<p class="problem" role="alert" data-error><swc-icon-alert-diamond size="s" aria-hidden="true"></swc-icon-alert-diamond><span>${said(error)}</span></p>` : nothing}
@@ -576,11 +594,16 @@ export class SliccGuestFiles extends ModelElement {
       !!this.model?.guestFolders?.accept &&
       !watchOnly(this.model) &&
       folder.into !== null;
-    const all = accepts && section === 'rest' && listed.some((file) => file.handle);
+    const picked = accepts ? listed.filter((file) => file.handle) : [];
     const busy = listed.some((file) => this.busy.has(keyOf(folder.id, file.path)));
-    const opened = accepts && section !== 'rest' && listed.some((file) => !file.blocked);
+    const alone = section === 'steers' || section === 'runs';
+    const opened = accepts && alone && listed.some((file) => !file.blocked);
+    const all =
+      section === 'deleted'
+        ? html`<swc-action-button size="s" quiet data-action="delete-files" ?disabled=${busy} @click=${() => this.#deleteAll(folder, picked)}>${deleteLabel(picked.length)}</swc-action-button>`
+        : html`<swc-action-button size="s" quiet data-action="accept-all" ?disabled=${busy} @click=${() => this.#acceptAll(folder)}>Accept all</swc-action-button>`;
     return html`<section class="part" data-section=${section}>
-      <div class="part-head"><h4>${sectionTitles[section]}</h4>${all ? html`<swc-action-button size="s" quiet data-action="accept-all" ?disabled=${busy} @click=${() => this.#acceptAll(folder)}>Accept all</swc-action-button>` : nothing}</div>
+      <div class="part-head"><h4>${sectionTitles[section]}</h4>${picked.length ? all : nothing}</div>
       ${opened ? html`<p class="hint" data-opens>Open a file to accept it.</p>` : nothing}
       <ul aria-label=${sectionTitles[section]}>${repeat(
         listed,
@@ -635,7 +658,7 @@ export class SliccGuestFiles extends ModelElement {
       ${this.#copy(folder)}
       ${this.#placing(folder)}
       ${this.#lost(folder)}
-      ${shown ? (['steers', 'runs', 'rest'] as const).map((section) => this.#part(folder, section)) : nothing}
+      ${shown ? (['steers', 'runs', 'rest', 'deleted'] as const).map((section) => this.#part(folder, section)) : nothing}
       ${shown && path === null ? html`<p class="line" data-hidden-files>${hiddenLine}</p>` : nothing}
       ${shown && odd ? html`<p class="line" data-odd=${odd}>${files(odd)} can’t be shown here.</p>` : nothing}
     </section>`;

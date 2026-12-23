@@ -28,6 +28,7 @@ import {
   linkedLine,
   listable,
   lookView,
+  movedLine,
   name,
   placed,
   sizeOf,
@@ -421,10 +422,10 @@ export class SliccGuestFile extends ThemedElement {
     const at = placed(folder, file.path);
     const effect = effectOf(file, shown.look);
     const unshown = this.#unshown(shown);
-    if (!unshown) return effect === 'deleted' ? deletion(at) : null;
+    if (!unshown) return effect === 'deleted' ? deletion(folder, file) : null;
     const seen = 'It couldn’t be shown here, so you haven’t seen what’s in it.';
     if (effect === 'deleted') {
-      const asked = deletion(at);
+      const asked = deletion(folder, file);
       return { ...asked, body: `${seen} ${asked.body}` };
     }
     return {
@@ -542,6 +543,7 @@ export class SliccGuestFile extends ThemedElement {
           : html`<p data-fact="place" data-effect=${effect}>${effects[effect]}<span class="at">${name(placed(folder, file.path))}</span></p>`
       }
       ${folder.into !== null && linked(this.model, placed(folder, file.path)) ? this.#warn(linkedLine, 'linked') : nothing}
+      ${file.movedTo === null ? nothing : this.#info(movedLine(file), 'moved')}
       ${executable ? this.#warn(executable, 'executable') : nothing}
       ${look.redacted ? this.#info('Secrets are replaced in this view. If a secret changed, that doesn’t show as a change.', 'redacted') : nothing}
       ${text.hidden ? this.#info('This file has hidden characters or unusual spaces. They’re marked in the text.', 'hidden') : nothing}

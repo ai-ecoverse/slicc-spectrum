@@ -38,6 +38,7 @@ export type GuestFilesScenario =
   | 'failed'
   | 'copying'
   | 'copies'
+  | 'deletions'
   | 'share'
   | 'share-refused'
   | 'shared'
@@ -61,6 +62,9 @@ export interface GuestFileDraft {
   size?: number;
   status?: ChangeStatus;
   executable?: { before: boolean; after: boolean };
+  movedTo?: string;
+  movedFrom?: string;
+  arrived?: true;
 }
 
 export interface GuestFilesCall {
@@ -86,6 +90,8 @@ export const linkedFolder = '/mnt/pier';
 
 export const guestFilesRefused = 'Your own file changed after you looked. Open it again.';
 export const guestFilesChanged = 'Mara changed this file in the meantime, so it wasn’t accepted.';
+export const guestFilesMixed =
+  'Deleted files are accepted on their own. Accept the other files first.';
 export const guestFilesLost = 'Mara’s folder can’t be reached right now. Try again in a minute.';
 export const guestPlaceRefused = 'Use a full path that starts with / or ~/.';
 
@@ -186,6 +192,33 @@ const removed: GuestFileDraft = {
   before: '# Winter\n\nThe outer pier closes in January.\n',
   after: null,
 };
+
+const pierNotes = '# Pier\n\nFour berths, two of them for guests.\n';
+
+const removals: GuestFileDraft[] = [
+  {
+    path: 'skills/moon-phases/SKILL.md',
+    look: 'steers',
+    before: '---\nname: moon-phases\ndescription: Looks up the phase of the moon.\n---\n',
+    after: null,
+  },
+  { path: 'notes/pier.md', movedFrom: 'docs/pier.md', before: null, after: pierNotes },
+  ordinary[2],
+  { path: 'docs/pier.md', movedTo: 'notes/pier.md', before: pierNotes, after: null },
+  {
+    path: 'docs/lighthouse.md',
+    movedTo: 'notes/lighthouse.md',
+    arrived: true,
+    before: '# Lighthouse\n\nThe light turns every nine seconds.\n',
+    after: null,
+  },
+  removed,
+  ...Array.from({ length: 9 }, (_, index) => ({
+    path: `data/stations/closed-0${index + 1}.json`,
+    before: `{ "station": ${index + 1}, "open": false }\n`,
+    after: null,
+  })),
+];
 
 const skipped: GuestFileDraft = {
   path: '.env.local',
@@ -290,6 +323,7 @@ const changed: GuestFileDraft[] = [
 const copied: Partial<Record<GuestFilesScenario, readonly GuestFileDraft[]>> = {
   copying: [],
   copies: changed,
+  deletions: removals,
   blocked: [overtaken, skipped],
   shared: [],
   updating: changed,
@@ -312,6 +346,7 @@ const drafts: Record<GuestFilesScenario, readonly GuestFileDraft[]> = {
   failed: [],
   copying: [],
   copies: [...steering.slice(1), ...ordinary.slice(1, 2)],
+  deletions: [],
   share: [],
   'share-refused': [],
   shared: [],
@@ -339,8 +374,13 @@ interface Holder {
 const nested = (a: string, b: string): boolean =>
   `${a}/`.startsWith(`${b}/`) || `${b}/`.startsWith(`${a}/`);
 
-const order = (entry: GuestFileDraft): number =>
-  entry.look === 'steers' ? 0 : entry.look === 'runs' ? 1 : 2;
+const statusOf = ({ status, before = null, after = null }: GuestFileDraft): ChangeStatus =>
+  status ?? (after === null ? 'deleted' : before === null ? 'added' : 'modified');
+
+const order = (entry: GuestFileDraft): number => {
+  if (entry.look) return entry.look === 'steers' ? 0 : 1;
+  return statusOf(entry) === 'deleted' ? 3 : 2;
+};
 
 const hides = /[^\P{C}\n\t]|(?! )\p{Zs}/u;
 
@@ -461,6 +501,13 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
     return `handle-${entry.revision}-${holder.folder.into}`;
   }
 
+  #moved({ entries }: Holder, entry: Entry): Partial<GuestChange> {
+    const { path, movedTo, movedFrom, arrived } = entry;
+    if (movedTo && (arrived || entries.get(movedTo)?.movedFrom === path))
+      return { movedTo, ...(arrived ? { arrived } : {}) };
+    return movedFrom && entries.get(movedFrom)?.movedTo === path ? { movedFrom } : {};
+  }
+
   #change(holder: Holder, stored: Entry): GuestChange {
     const entry = this.#compared(holder, stored);
     const { path, before = null, after = null, look = null, blocked, problem } = entry;
@@ -469,24 +516,30 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
       look || problem || hides.test(`${before}${after}`) ? undefined : this.#handle(holder, entry);
     return {
       path,
-      status: entry.status ?? (after === null ? 'deleted' : before === null ? 'added' : 'modified'),
+      status: statusOf(entry),
       size: entry.size ?? new TextEncoder().encode(text).length,
       version: `version-${entry.revision}`,
       look,
       ...(blocked ? { blocked } : {}),
       ...(handle ? { handle } : {}),
+      ...this.#moved(holder, entry),
     };
   }
 
   list(): readonly GuestFolder[] {
     return [...this.#holders.values()].map((holder) => {
-      const sorted = [...holder.entries.values()].sort((a, b) => order(a) - order(b));
+      const sorted = [...holder.entries.values()].sort(
+        (a, b) => order(this.#compared(holder, a)) - order(this.#compared(holder, b))
+      );
       const cut = sorted.slice(this.limit);
-      const count = (at: number) => cut.filter((entry) => order(entry) === at).length;
+      const count = (at: number) =>
+        cut.filter((entry) => order(this.#compared(holder, entry)) === at).length;
       return {
         ...holder.folder,
         changes: sorted.slice(0, this.limit).map((entry) => this.#change(holder, entry)),
-        ...(cut.length ? { more: { steers: count(0), runs: count(1), rest: count(2) } } : {}),
+        ...(cut.length
+          ? { more: { steers: count(0), runs: count(1), rest: count(2), deleted: count(3) } }
+          : {}),
       };
     });
   }
@@ -528,6 +581,11 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
     await this.#clock.sleep(4);
     const holder = this.#holder(id);
     const failed: GuestFilesOutcome['failed'] = [];
+    const deletes = items.map(({ path }) => {
+      const entry = holder.entries.get(path);
+      return !!entry && statusOf(this.#compared(holder, entry)) === 'deleted';
+    });
+    if (new Set(deletes).size > 1) throw new Error(guestFilesMixed);
     for (const { path, handle } of items) {
       const entry = holder.entries.get(path);
       if (this.scenario === 'refused') failed.push({ path, why: guestFilesRefused });
@@ -538,6 +596,8 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
         if (this.#change(holder, entry).status === 'deleted')
           await this.#files.remove(at).catch(() => undefined);
         else await this.#files.write(at, entry.after ?? '');
+        const from = holder.entries.get(entry.movedFrom ?? '');
+        if (from?.movedTo === path) from.arrived = true;
         holder.entries.delete(path);
       }
     }
@@ -687,7 +747,8 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
   edit(id: string, path: string, after: string | null, extra: Partial<GuestFileDraft> = {}): void {
     const { entries } = this.#holder(id);
     const entry = entries.get(path) ?? { path, before: null };
-    entries.set(path, { ...entry, after, ...extra, revision: ++this.#revision });
+    const { movedTo: _to, movedFrom: _from, arrived: _arrived, ...kept } = entry as Entry;
+    entries.set(path, { ...kept, after, ...extra, revision: ++this.#revision });
     this.#announce();
   }
 

@@ -288,7 +288,7 @@ test('one guest can have several folders, each with its own group and answers', 
       ])
     ),
     [
-      [copy, 'Mara Copy of /workspace/harbor', false, ['steers', 'runs', 'rest']],
+      [copy, 'Mara Copy of /workspace/harbor', false, ['steers', 'runs', 'rest', 'deleted']],
       [own, 'Mara Their own folder', true, ['steers', 'rest']],
     ]
   );
@@ -580,8 +580,8 @@ test('Accept all takes what was listed when it asked, and only files with a hand
   await press(page, () => window.section('rest').querySelector('[data-action=accept-all]'));
   await page.until(() => !!window.asked());
   assert.deepEqual(await page.evaluate(() => window.asked()), [
-    'Accept 3 files?',
-    'In /workspace/harbor, 1 file is added, 1 is changed and 1 is deleted. 1 more file has to be opened first, so it stays here.',
+    'Accept 2 files?',
+    'In /workspace/harbor, 1 file is added and 1 is changed. 1 more file has to be opened first, so it stays here.',
   ]);
   await page.evaluate((id) => {
     window.model.guestFolders.edit(id, 'docs/late.md', 'late\n');
@@ -596,7 +596,6 @@ test('Accept all takes what was listed when it asked, and only files with a hand
       copy,
       [
         { path: 'docs/plan.md', handle: 'handle-3-/workspace/harbor' },
-        { path: 'docs/winter-notes.md', handle: 'handle-4-/workspace/harbor' },
         { path: 'src/lib/tides.ts', handle: 'handle-5-/workspace/harbor' },
       ],
     ],
@@ -606,7 +605,353 @@ test('Accept all takes what was listed when it asked, and only files with a hand
     await page.evaluate(() => window.item('docs/plan.md', '[data-error]').textContent.trim()),
     'Mara changed this file in the meantime, so it wasn’t accepted.'
   );
-  assert.equal(await page.evaluate(() => !!window.item('docs/late.md')), true);
+  assert.deepEqual(
+    await page.evaluate(() =>
+      ['docs/late.md', 'docs/winter-notes.md'].map((path) => !!window.item(path))
+    ),
+    [true, true]
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+const listed = () => ({
+  sections: [...window.list().querySelectorAll('[data-section]')].map((part) => [
+    part.dataset.section,
+    part.querySelector('h4').textContent,
+    [...part.querySelectorAll('li')].map((row) => row.dataset.path),
+    [...part.querySelectorAll('.part-head [data-action]')].map((button) => [
+      button.dataset.action,
+      window.tidy(button.textContent),
+    ]),
+  ]),
+});
+
+const items = () =>
+  [...window.question().querySelectorAll('.items li')].map((row) => window.tidy(row.textContent));
+
+test('deleted files have a section and a button of their own, and are never sent with anything else', async (t) => {
+  const page = await open(t, 'none');
+  await page.evaluate(() => {
+    const gone = (path, extra = {}) => window.change(path, { status: 'deleted', ...extra });
+    window.use([
+      window.folder([
+        gone('AGENTS.md', { look: 'steers' }),
+        gone('run.sh', { look: 'runs' }),
+        gone('a.md', { handle: 'ha' }),
+        window.change('new.md', { status: 'added', handle: 'hn' }),
+        gone('blocked.md', { blocked: 'owner-changed', handle: 'hb' }),
+        gone('unlisted.png'),
+        window.change('b.md', { handle: 'hm' }),
+        gone('c.md', { handle: 'hc' }),
+      ]),
+    ]);
+    return true;
+  });
+  await page.until(() => !!window.section('deleted'));
+  assert.deepEqual(await page.evaluate(listed), {
+    sections: [
+      ['steers', 'Files that guide the agent', ['AGENTS.md'], []],
+      ['runs', 'Files that run, or change what runs', ['run.sh'], []],
+      ['rest', 'Other files', ['new.md', 'b.md'], [['accept-all', 'Accept all']]],
+      [
+        'deleted',
+        'Deleted files',
+        ['a.md', 'blocked.md', 'unlisted.png', 'c.md'],
+        [['delete-files', 'Delete 2 files']],
+      ],
+    ],
+  });
+  assert.equal(
+    await page.evaluate(() => window.tidy(window.item('unlisted.png', '[data-opens]').textContent)),
+    'Open it to accept it.'
+  );
+
+  await press(page, () => window.list().querySelector('[data-action=delete-files]'));
+  await page.until(() => !!window.asked());
+  assert.deepEqual(await page.evaluate(() => window.asked()), [
+    'Delete 2 files?',
+    'Accepting this deletes these files in /workspace/docs.',
+  ]);
+  assert.deepEqual(await page.evaluate(items), ['a.md', 'c.md']);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const button = window.question().querySelector('[data-action]');
+      return [
+        window.tidy(button.textContent),
+        button.getAttribute('variant'),
+        window.question().activeElement?.hasAttribute('data-cancel'),
+      ];
+    }),
+    ['Delete 2 files', 'negative', true]
+  );
+  await page.evaluate(() => {
+    window.question().querySelector('[data-cancel]').click();
+    return true;
+  });
+  await page.until(() => !window.question());
+  assert.deepEqual(await page.evaluate(() => window.calls('accept')), []);
+
+  await press(page, () => window.list().querySelector('[data-action=delete-files]'));
+  await page.until(() => !!window.asked());
+  await page.evaluate(() => {
+    const port = window.model.guestFolders;
+    port.folders = [
+      {
+        ...port.folders[0],
+        changes: [
+          ...port.folders[0].changes,
+          window.change('late.md', { status: 'deleted', handle: 'hl' }),
+        ],
+      },
+    ];
+    port.emit();
+    return true;
+  });
+  await page.until(() => !!window.item('late.md'));
+  await confirmed(page);
+  await page.until(() => window.calls('accept').length === 1);
+  await press(page, () => window.list().querySelector('[data-action=accept-all]'));
+  await page.until(() => !!window.asked());
+  assert.deepEqual(await page.evaluate(() => window.asked()), [
+    'Accept 2 files?',
+    'In /workspace/docs, 1 file is added and 1 is changed.',
+  ]);
+  await confirmed(page);
+  await page.until(() => window.calls('accept').length === 2);
+  assert.deepEqual(await page.evaluate(() => window.calls('accept')), [
+    [
+      'f1',
+      [
+        { path: 'a.md', handle: 'ha' },
+        { path: 'c.md', handle: 'hc' },
+      ],
+    ],
+    [
+      'f1',
+      [
+        { path: 'new.md', handle: 'hn' },
+        { path: 'b.md', handle: 'hm' },
+      ],
+    ],
+  ]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the number on the button is the number that is deleted, also for one file', async (t) => {
+  const page = await open(t, 'none');
+  const show = (count) =>
+    page.evaluate((count) => {
+      const changes = Array.from({ length: count }, (_, index) =>
+        window.change(`old/${index}.md`, { status: 'deleted', handle: `h${index}` })
+      );
+      return window.use([window.folder(changes)]);
+    }, count);
+  for (const [count, label, body] of [
+    [1, 'Delete 1 file', 'Accepting this deletes this file in /workspace/docs.'],
+    [60, 'Delete 60 files', 'Accepting this deletes these files in /workspace/docs.'],
+  ]) {
+    await show(count);
+    await page.until(
+      (count) => window.section('deleted')?.querySelectorAll('li').length === count,
+      count
+    );
+    assert.equal(
+      await page.evaluate(() =>
+        window.tidy(window.list().querySelector('[data-action=delete-files]').textContent)
+      ),
+      label
+    );
+    await press(page, () => window.list().querySelector('[data-action=delete-files]'));
+    await page.until(() => !!window.asked());
+    assert.deepEqual(await page.evaluate(() => window.asked()), [`${label}?`, body]);
+    const seen = await page.evaluate(() => {
+      const box = window.question().querySelector('.items');
+      const dialog = window.question().querySelector('dialog').getBoundingClientRect();
+      const button = window.question().querySelector('[data-action]').getBoundingClientRect();
+      return {
+        rows: box.querySelectorAll('li').length,
+        scrolls: box.scrollHeight > box.clientHeight,
+        inside: dialog.bottom <= innerHeight && button.bottom <= dialog.bottom,
+      };
+    });
+    assert.deepEqual(seen, { rows: count, scrolls: count > 1, inside: true });
+    await confirmed(page);
+    await page.until(() => window.calls('accept').length === 1);
+    assert.equal(await page.evaluate(() => window.calls('accept')[0][1].length), count);
+  }
+  assert.deepEqual(page.errors, []);
+});
+
+test('deletions that didn’t fit are counted in their section only when the port counts them', async (t) => {
+  const page = await open(t, 'none');
+  const more = (more) =>
+    page.evaluate((more) => {
+      window.use([window.folder([window.change('a.md', { handle: 'h' })], { more })]);
+      return true;
+    }, more);
+  const shown = () =>
+    [...window.list().querySelectorAll('[data-more]')].map((line) => [
+      line.closest('[data-section]').dataset.section,
+      line.textContent,
+    ]);
+  await more({ steers: 0, runs: 0, rest: 7 });
+  await page.until(() => !!window.list().querySelector('[data-more="7"]'));
+  assert.deepEqual(await page.evaluate(shown), [
+    ['rest', 'and 7 more. They show once you’ve answered some of these.'],
+  ]);
+  await more({ steers: 0, runs: 0, rest: 7, deleted: 1200 });
+  await page.until(() => !!window.section('deleted'));
+  assert.deepEqual(await page.evaluate(shown), [
+    ['rest', 'and 7 more. They show once you’ve answered some of these.'],
+    ['deleted', '1,200 files. They show once you’ve answered some of the others.'],
+  ]);
+  assert.equal(
+    await page.evaluate(() => window.tidy(window.list().querySelector('.summary').textContent)),
+    '1,208 files waiting'
+  );
+  assert.equal(
+    await page.evaluate(() => !!window.list().querySelector('[data-action=delete-files]')),
+    false
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+const moved = 'The new file is only in your folder once you’ve accepted it.';
+
+test('moved files say where to and where from, and deleting one warns until the new file has arrived', async (t) => {
+  const page = await open(t, 'deletions');
+  const lines = () =>
+    [...window.list().querySelectorAll('[data-moved]')].map((line) => [
+      line.closest('li').dataset.path,
+      window.tidy(line.textContent),
+    ]);
+  assert.deepEqual(await page.evaluate(lines), [
+    ['notes/pier.md', 'Moved from docs/pier.md'],
+    ['docs/pier.md', 'Moved to notes/pier.md'],
+    ['docs/lighthouse.md', 'Moved to notes/lighthouse.md, which is already in your folder'],
+  ]);
+  const ask = async (path) => {
+    await press(page, (path) => window.item(path, '[data-action=accept]'), path);
+    await page.until(() => !!window.asked());
+    const [, body] = await page.evaluate(() => window.asked());
+    await page.evaluate(() => {
+      window.question().querySelector('[data-cancel]').click();
+      return true;
+    });
+    await page.until(() => !window.question());
+    return body;
+  };
+  assert.equal(
+    await ask('docs/pier.md'),
+    `Accepting this deletes your file /workspace/harbor/docs/pier.md. It was moved to notes/pier.md. ${moved}`
+  );
+  assert.equal(
+    await ask('docs/lighthouse.md'),
+    'Accepting this deletes your file /workspace/harbor/docs/lighthouse.md.'
+  );
+
+  await press(page, () => window.list().querySelector('[data-action=delete-files]'));
+  await page.until(() => !!window.asked());
+  assert.deepEqual(await page.evaluate(() => window.asked()), [
+    'Delete 12 files?',
+    `Accepting this deletes these files in /workspace/harbor. One of these files was moved. ${moved}`,
+  ]);
+  assert.deepEqual((await page.evaluate(items)).slice(0, 3), [
+    'docs/pier.mdMoved to notes/pier.md',
+    'docs/lighthouse.md',
+    'docs/winter-notes.md',
+  ]);
+  await page.evaluate(() => {
+    window.question().querySelector('[data-cancel]').click();
+    return true;
+  });
+  await page.until(() => !window.question());
+
+  await openFile(page, 'docs/pier.md');
+  assert.equal(
+    await page.evaluate(() => window.said('[data-fact=moved]')),
+    'Moved to notes/pier.md'
+  );
+  await press(page, () => window.item('notes/pier.md', '[data-action=accept]'));
+  await page.until(() => !window.item('notes/pier.md'));
+  await page.until(
+    () =>
+      window.said('[data-fact=moved]') === 'Moved to notes/pier.md, which is already in your folder'
+  );
+  assert.equal(
+    await ask('docs/pier.md'),
+    'Accepting this deletes your file /workspace/harbor/docs/pier.md.'
+  );
+  await ready(page);
+  await inFile(page, '[data-action=accept]');
+  await page.until(() => !!window.asked());
+  assert.deepEqual(await page.evaluate(() => window.asked()), [
+    'Delete pier.md?',
+    'Accepting this deletes your file /workspace/harbor/docs/pier.md.',
+  ]);
+  await confirmed(page);
+  await page.until(() => !!window.said('[data-done=deleted]'));
+  assert.deepEqual(page.errors, []);
+});
+
+test('what a port says about moves is marked, checked for its shape and changes nothing that is sent', async (t) => {
+  const page = await open(t, 'none');
+  await page.evaluate(() => {
+    const gone = (path, extra) =>
+      window.change(path, { status: 'deleted', handle: `h:${path}`, ...extra });
+    window.use([
+      window.folder(
+        [
+          window.change('n1', { status: 'added', handle: 'h', movedFrom: 'o\u202e1' }),
+          window.change('n2', { status: 'added', handle: 'h', movedFrom: 5 }),
+          window.change('n3', { status: 'added', handle: 'h', movedTo: 'x' }),
+          window.change('n4', { handle: 'h', movedFrom: 'x' }),
+          gone('d1', { movedTo: 'n\u200b1' }),
+          gone('d2', { movedTo: '', arrived: true }),
+          gone('d3', { movedTo: { path: 'x' } }),
+          gone('d4', { movedFrom: 'x' }),
+          gone('d5', { movedTo: 'n5', arrived: 'yes' }),
+          gone('d6', { movedTo: 'n6', arrived: true }),
+        ],
+        { into: '/mnt' }
+      ),
+    ]);
+    return window.model.files.attach('/mnt/d5', '/Users/you/d5', {}).then(() => true);
+  });
+  await page.until(() => !!window.list().querySelector('[data-linked]'));
+  assert.deepEqual(
+    await page.evaluate(() =>
+      [...window.list().querySelectorAll('[data-moved]')].map((line) => [
+        line.closest('li').dataset.path,
+        window.tidy(line.textContent),
+      ])
+    ),
+    [
+      ['n1', 'Moved from oU+202E1'],
+      ['d1', 'Moved to nU+200B1'],
+      ['d5', 'Moved to n5'],
+      ['d6', 'Moved to n6, which is already in your folder'],
+    ]
+  );
+  await press(page, () => window.list().querySelector('[data-action=delete-files]'));
+  await page.until(() => !!window.asked());
+  assert.deepEqual(await page.evaluate(() => window.asked()), [
+    'Delete 6 files?',
+    'Accepting this deletes these files in /mnt. Some of these files are in a folder that is linked from outside SLICC. Accepting changes the real files there. 2 of these files were moved. The new files are only in your folder once you’ve accepted them.',
+  ]);
+  assert.deepEqual(await page.evaluate(items), [
+    'd1Moved to nU+200B1',
+    'd5Moved to n5',
+    'd2',
+    'd3',
+    'd4',
+    'd6',
+  ]);
+  await confirmed(page);
+  await page.until(() => window.calls('accept').length === 1);
+  assert.deepEqual(await page.evaluate(() => window.calls('accept')), [
+    ['f1', ['d1', 'd2', 'd3', 'd4', 'd5', 'd6'].map((path) => ({ path, handle: `h:${path}` }))],
+  ]);
   assert.deepEqual(page.errors, []);
 });
 
@@ -1803,20 +2148,27 @@ test('a file rewritten from top to bottom shows both versions, and one with too 
   assert.deepEqual(page.errors, []);
 });
 
-test('a page that may only watch shows the files without any way to answer', async (t) => {
-  const page = await open(t, 'on', {}, { readonly: 'version' });
-  await openFile(page, 'docs/plan.md');
-  await page.until(() => window.lines('change-addition').length > 0);
-  assert.deepEqual(
-    await page.evaluate(() => [
-      window.list().querySelectorAll('.actions [data-action], [data-action=accept-all]').length,
-      window.list().querySelectorAll('[data-action=change-place]').length,
-      window.said('.foot'),
-    ]),
-    [0, 0, 'Watch only']
-  );
-  assert.deepEqual(page.errors, []);
-});
+for (const [scenario, path] of [
+  ['on', 'docs/plan.md'],
+  ['deletions', 'docs/pier.md'],
+]) {
+  test(`a page that may only watch shows the files without any way to answer: ${scenario}`, async (t) => {
+    const page = await open(t, scenario, {}, { readonly: 'version' });
+    await openFile(page, path);
+    await page.until(
+      () => window.lines('change-addition').length + window.lines('change-deletion').length > 0
+    );
+    assert.deepEqual(
+      await page.evaluate(() => [
+        window.list().querySelectorAll('.actions [data-action], .part-head [data-action]').length,
+        window.list().querySelectorAll('[data-action=change-place]').length,
+        window.said('.foot'),
+      ]),
+      [0, 0, 'Watch only']
+    );
+    assert.deepEqual(page.errors, []);
+  });
+}
 
 for (const [scenario, path] of [
   ['on', 'AGENTS.md'],
@@ -1824,6 +2176,7 @@ for (const [scenario, path] of [
   ['blocked', 'scripts/harbor.env'],
   ['hidden', 'src/lib/ferries.ts'],
   ['linked', 'src/lib/tides.ts'],
+  ['deletions', 'docs/lighthouse.md'],
 ]) {
   test(`the panel and an opened file fit a phone: ${scenario}`, async (t) => {
     const page = await open(t, scenario, { width: 420, height: 860 });

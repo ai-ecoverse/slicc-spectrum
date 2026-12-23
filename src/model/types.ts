@@ -2100,6 +2100,9 @@ export interface GuestChange {
   look: GuestFileLook | null;
   blocked?: GuestFileBlock;
   handle?: string;
+  movedTo?: string;
+  movedFrom?: string;
+  arrived?: true;
 }
 
 export interface GuestFolder {
@@ -2112,7 +2115,7 @@ export interface GuestFolder {
   note?: string;
   until?: number;
   changes: readonly GuestChange[];
-  more?: { steers: number; runs: number; rest: number };
+  more?: { steers: number; runs: number; rest: number; deleted?: number };
 }
 
 export interface GuestFileLooked {

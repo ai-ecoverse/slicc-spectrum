@@ -1,4 +1,4 @@
-import { html, type TemplateResult } from 'lit';
+import { html, nothing, type TemplateResult } from 'lit';
 import type {
   ChangeStatus,
   GuestFileBlock,
@@ -7,6 +7,7 @@ import type {
   GuestFolderState,
   SliccModel,
 } from '../model/types.ts';
+import type { ConfirmOptions } from './confirm.ts';
 import { isolated, shownName } from './hidden-text.ts';
 import { size } from './messages.ts';
 
@@ -18,9 +19,12 @@ export interface FileView {
   look: GuestFileLook | null;
   blocked: GuestFileBlock | 'unknown' | null;
   handle: string | null;
+  movedTo: string | null;
+  movedFrom: string | null;
+  arrived: boolean;
 }
 
-export type Section = 'steers' | 'runs' | 'rest';
+export type Section = 'steers' | 'runs' | 'rest' | 'deleted';
 
 export interface FolderView {
   id: string;
@@ -97,7 +101,19 @@ function fileView(raw: Fields, path: string, placed: boolean): FileView {
   const known = oneOf(raw.blocked, blockedWords) ?? 'unknown';
   const blocked = (raw.blocked === undefined || raw.blocked === null) && whole ? null : known;
   const handle = look === null && !blocked && placed ? filled(raw.handle) : null;
-  return { path, status, size: bytes, version, look, blocked, handle };
+  const movedTo = status === 'deleted' ? filled(raw.movedTo) : null;
+  return {
+    path,
+    status,
+    size: bytes,
+    version,
+    look,
+    blocked,
+    handle,
+    movedTo,
+    movedFrom: status === 'added' ? filled(raw.movedFrom) : null,
+    arrived: movedTo !== null && raw.arrived === true,
+  };
 }
 
 function folderView(value: unknown): FolderView | null {
@@ -132,6 +148,7 @@ function folderView(value: unknown): FolderView | null {
       steers: count(more.steers) ?? 0,
       runs: count(more.runs) ?? 0,
       rest: count(more.rest) ?? 0,
+      deleted: count(more.deleted) ?? 0,
     },
     odd: listed.length - files.length,
   };
@@ -142,7 +159,8 @@ export const foldersOf = (model: SliccModel | null | undefined): FolderView[] =>
     .map(folderView)
     .filter((folder) => folder !== null);
 
-export const sectionOf = (file: FileView): Section => file.look ?? 'rest';
+export const sectionOf = (file: FileView): Section =>
+  file.look ?? (file.status === 'deleted' ? 'deleted' : 'rest');
 
 export function waitingFiles(model: SliccModel | null | undefined): number {
   return foldersOf(model)
@@ -151,7 +169,7 @@ export function waitingFiles(model: SliccModel | null | undefined): number {
 }
 
 export const changesIn = ({ files, more, odd }: FolderView): number =>
-  files.length + odd + more.steers + more.runs + more.rest;
+  files.length + odd + more.steers + more.runs + more.rest + more.deleted;
 
 export const answerable = (folder: FolderView): boolean =>
   folder.state === 'ready' || folder.state === 'kept';
@@ -231,10 +249,63 @@ export const sizeOf = (file: FileView): string => (file.size === null ? '' : siz
 export const dateOf = (at: number): string =>
   new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 
-export function deletion(at: string): { title: string; body: string; action: string } {
+export function movedLine({
+  movedTo,
+  movedFrom,
+  arrived,
+}: FileView): TemplateResult | typeof nothing {
+  if (movedTo !== null)
+    return html`Moved to ${name(movedTo)}${arrived ? ', which is already in your folder' : nothing}`;
+  return movedFrom === null ? nothing : html`Moved from ${name(movedFrom)}`;
+}
+
+const missing = (file: FileView): boolean => file.movedTo !== null && !file.arrived;
+
+const missingLine = (amount: number): string =>
+  amount === 1
+    ? 'The new file is only in your folder once you’ve accepted it.'
+    : 'The new files are only in your folder once you’ve accepted them.';
+
+export function deletion(
+  folder: FolderView,
+  file: FileView
+): { title: string; body: string; action: string } {
+  const at = placed(folder, file.path);
+  const moved = missing(file)
+    ? ` It was moved to ${isolated(file.movedTo as string)}. ${missingLine(1)}`
+    : '';
   return {
     title: `Delete ${isolated(baseOf(at))}?`,
-    body: `Accepting this deletes your file ${isolated(at)}.`,
+    body: `Accepting this deletes your file ${isolated(at)}.${moved}`,
     action: 'Delete',
+  };
+}
+
+export const deleteLabel = (amount: number): string => `Delete ${files(amount)}`;
+
+export function deletions(
+  folder: FolderView,
+  picked: readonly FileView[],
+  outside: string
+): ConfirmOptions {
+  const moved = picked.filter(missing);
+  const one = picked.length === 1;
+  const count =
+    moved.length === 1 ? 'One of these files was' : `${number(moved.length)} of these files were`;
+  return {
+    title: `${deleteLabel(picked.length)}?`,
+    body: [
+      `Accepting this deletes ${one ? 'this file' : 'these files'} in ${isolated(folder.into as string)}.`,
+      outside,
+      moved.length ? `${one ? 'It was' : count} moved. ${missingLine(moved.length)}` : '',
+    ]
+      .filter(Boolean)
+      .join(' '),
+    items: [...moved, ...picked.filter((file) => !missing(file))].map((file) => ({
+      text: isolated(file.path),
+      ...(missing(file) ? { note: `Moved to ${isolated(file.movedTo as string)}` } : {}),
+    })),
+    action: deleteLabel(picked.length),
+    variant: 'destructive',
   };
 }
