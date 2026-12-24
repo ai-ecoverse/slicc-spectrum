@@ -492,7 +492,7 @@ export class SliccGuestFiles extends ModelElement {
     const { id } = folder;
     const model = this.model;
     if (asks && !(await confirm(takeBackQuestion(folder)))) return;
-    const port = copyPort(model);
+    const port = asks ? copyPort(model) : sharePort(model);
     if (!port || this.model !== model || this.taking.has(id)) return;
     this.taking = new Set([...this.taking, id]);
     this.groupErrors = put(this.groupErrors, id, null);

@@ -948,6 +948,7 @@ export class SliccNetwork extends ModelElement {
               this.guestsOff = text;
             }),
             ...onWatch(model, update),
+            ...(model.guestFolders ? [model.guestFolders.on('folders', update)] : []),
           ]
         : []),
     ];
