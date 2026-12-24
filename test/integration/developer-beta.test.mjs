@@ -206,13 +206,13 @@ test('Install / Update shows every npm row state with its text and buttons', asy
     await page.evaluate(() =>
       window
         .agentRow()
-        .querySelector('.meta a[data-action=release-notes]')
+        .querySelector('.toggles a[data-action=release-notes]')
         ?.getAttribute('aria-label')
     ),
     'Agent (/opt/agent) 6.6.0 release notes'
   );
   await page.evaluate(() => window.agentRow().querySelector('[data-action=whats-new]').click());
-  await page.until(() => window.agentRow().querySelector('[data-releases]').open);
+  await page.until(() => window.agentRow().querySelector('[data-releases]').hidden === false);
   assert.deepEqual(
     await page.evaluate(() =>
       [...window.agentRow().querySelectorAll('[data-releases] .release')].map((release) => [
@@ -444,7 +444,7 @@ test('Install / Update shows every npm row state with its text and buttons', asy
     await installed.evaluate(() =>
       window
         .agentRow()
-        .querySelector('.meta a[data-action=release-notes]')
+        .querySelector('.toggles a[data-action=release-notes]')
         ?.getAttribute('aria-label')
     ),
     'Agent (/opt/agent) 6.13.5 release notes'
@@ -455,7 +455,7 @@ test('Install / Update shows every npm row state with its text and buttons', asy
       return [
         badge.localName,
         badge.getAttribute('variant'),
-        badge.closest('.title').querySelector('h3').textContent,
+        badge.closest('.name').querySelector('h3').textContent,
       ];
     }),
     ['swc-badge', 'notice', 'Agent (/opt/agent)']

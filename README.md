@@ -128,7 +128,7 @@ Files and diffs open next to the chat on a desktop, and in the chat's column on 
 
 - **Agents and chat:** cones and their scoops, one chat tab per conversation, streaming replies with their tool runs, decision cards for permission requests and questions, link previews, inline sprinkles and dips the agent writes, and a composer with steering, queueing, attachments, `/` commands and `@` mentions.
 - **Workspace:** files with git status and folder mounts, pending changes and diffs, folders to share with guests as a copy (once the host's `guestFolders.shares()` returns `true`), files from guests to accept or discard, terminals, what the agents' browser control is doing, memory, the live monitor and the Freezer of past conversations.
-- **Setup:** settings with model providers, accounts and MCP servers, the vault's secrets, Install / Update, the network with linked devices, Tailscale and guests, and Support.
+- **Setup:** settings with model providers, accounts and MCP servers, the vault's secrets, Install / Update (its Update all runs every offered component and package update, but never restarts, reloads, retries or installs betas), the network with linked devices, Tailscale and guests, and Support.
 - **Approvals:** dialogs for sudo, guest, tray, secret, click, capture and extension requests, and an Approvals panel with their history.
 
 ### Keyboard
