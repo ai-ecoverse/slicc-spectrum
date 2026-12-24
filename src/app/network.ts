@@ -50,7 +50,7 @@ import { onWatch } from './follow.ts';
 import { ago } from './freezer.ts';
 import { changesIn } from './guest-files-view.ts';
 import { shareFolder } from './guest-share.ts';
-import { copiesOf, sharePort, shares } from './guest-share-view.ts';
+import { copies, copiesOf, sharePort } from './guest-share-view.ts';
 import { guestCones, guestExpiry, invite, pendingLabel } from './guests.ts';
 import { qrCode } from './qr.ts';
 import { command, copyText, reach, reachStyles } from './reach.ts';
@@ -1684,7 +1684,7 @@ export class SliccNetwork extends ModelElement {
   async #revoke(event: Event, port: GuestPort, seat: GuestSeat): Promise<void> {
     const trigger = event.currentTarget as HTMLElement;
     const kept =
-      shares(this.model) && copiesOf(this.model, seat.id).some((folder) => changesIn(folder) > 0);
+      copies(this.model) && copiesOf(this.model, seat.id).some((folder) => changesIn(folder) > 0);
     if (!(await confirm({ ...guestConfirm(seat, kept), trigger }))) return;
     await this.#act(
       `guest:${seat.id}`,

@@ -26,28 +26,25 @@ import {
 import { isolated } from './hidden-text.ts';
 import { size } from './messages.ts';
 
-export type SharePort = GuestFoldersPort &
-  Required<Pick<GuestFoldersPort, 'offered' | 'preview' | 'add' | 'takeBack'>>;
+type CopyMethod = 'offered' | 'preview' | 'add' | 'takeBack';
 
-export type UpdatePort = SharePort & Required<Pick<GuestFoldersPort, 'update'>>;
+export type CopyPort = GuestFoldersPort & Required<Pick<GuestFoldersPort, CopyMethod>>;
 
-const has = (
-  port: GuestFoldersPort | undefined,
-  methods: readonly (keyof GuestFoldersPort)[]
-): boolean => !!port && methods.every((method) => typeof port[method] === 'function');
+export type SharePort = CopyPort & Required<Pick<GuestFoldersPort, 'update'>>;
 
-const sharing = ['offered', 'preview', 'add', 'takeBack'] as const;
+const copying: readonly CopyMethod[] = ['offered', 'preview', 'add', 'takeBack'];
 
-export const shares = (model: SliccModel | null | undefined): boolean =>
-  has(model?.guestFolders, sharing);
-
-export function sharePort(model: SliccModel | null | undefined): SharePort | null {
-  return shares(model) && !watchOnly(model) ? (model?.guestFolders as SharePort) : null;
+export function copies(model: SliccModel | null | undefined): boolean {
+  const port = model?.guestFolders;
+  return !!port && copying.every((method) => typeof port[method] === 'function');
 }
 
-export function updatePort(model: SliccModel | null | undefined): UpdatePort | null {
-  const port = sharePort(model);
-  return has(port ?? undefined, ['update']) ? (port as UpdatePort) : null;
+export const copyPort = (model: SliccModel | null | undefined): CopyPort | null =>
+  copies(model) && !watchOnly(model) ? (model?.guestFolders as CopyPort) : null;
+
+export function sharePort(model: SliccModel | null | undefined): SharePort | null {
+  const port = copyPort(model);
+  return typeof port?.update === 'function' ? (port as SharePort) : null;
 }
 
 export interface LeftView {

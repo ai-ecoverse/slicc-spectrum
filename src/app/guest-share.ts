@@ -49,7 +49,6 @@ import {
   secretsLine,
   sharePort,
   stopsLine,
-  updatePort,
 } from './guest-share-view.ts';
 import { said } from './hidden-text.ts';
 import type { PopupDetail } from './vault.ts';
@@ -680,7 +679,7 @@ export function updateCopy(
       start: folder.path as string,
       copy: folder.id,
       send: async ({ pick }) => {
-        const port = updatePort(model);
+        const port = sharePort(model);
         if (!port) throw new Error('Copies can’t be updated from this page right now.');
         await port.update(folder.id, pick);
       },

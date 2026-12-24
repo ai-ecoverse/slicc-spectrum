@@ -44,7 +44,7 @@ import {
   waitingFiles,
 } from './guest-files-view.ts';
 import { updateCopy } from './guest-share.ts';
-import { sharePort, takeBackQuestion, updatePort } from './guest-share-view.ts';
+import { copyPort, sharePort, takeBackQuestion } from './guest-share-view.ts';
 import { isolated, said, shownLabel } from './hidden-text.ts';
 import { list } from './vault.ts';
 import { ViewScroll, ViewState } from './view-state.ts';
@@ -492,7 +492,7 @@ export class SliccGuestFiles extends ModelElement {
     const { id } = folder;
     const model = this.model;
     if (asks && !(await confirm(takeBackQuestion(folder)))) return;
-    const port = sharePort(model);
+    const port = copyPort(model);
     if (!port || this.model !== model || this.taking.has(id)) return;
     this.taking = new Set([...this.taking, id]);
     this.groupErrors = put(this.groupErrors, id, null);
@@ -509,13 +509,13 @@ export class SliccGuestFiles extends ModelElement {
 
   #copy(folder: FolderView): TemplateResult | typeof nothing {
     const { id, path, state } = folder;
-    if (path === null || !sharePort(this.model)) return nothing;
+    if (path === null || !copyPort(this.model)) return nothing;
     const taking = this.taking.has(id);
     const at = shownLabel(baseOf(path));
     if (state === 'copying')
       return html`<div class="copy"><swc-button size="s" variant="secondary" fill-style="outline" data-action="cancel-copy" accessible-label=${`Cancel the copy of ${at}`} ?pending=${taking} @click=${() => this.#takeBack(folder, false)}>Cancel</swc-button></div>`;
     if (state !== 'ready' && state !== 'failed') return nothing;
-    const updates = state === 'ready' && !!updatePort(this.model);
+    const updates = state === 'ready' && !!sharePort(this.model);
     return html`<div class="copy">
       ${updates ? html`<swc-button size="s" variant="secondary" fill-style="outline" data-action="update-copy" accessible-label=${`Update the copy of ${at}`} ?disabled=${taking} @click=${() => updateCopy(this.model as SliccModel, folder)}>Update the copy</swc-button>` : nothing}
       <swc-button size="s" variant="secondary" fill-style="outline" data-action="take-back" accessible-label=${`Take back the copy of ${at}`} ?pending=${taking} @click=${() => this.#takeBack(folder, true)}>Take back</swc-button>

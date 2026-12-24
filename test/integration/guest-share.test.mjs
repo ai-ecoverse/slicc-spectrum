@@ -233,10 +233,13 @@ async function confirmed(page) {
   await gone(page, 'ask');
 }
 
-const parts = ['offered', 'preview', 'add', 'takeBack'];
+const parts = ['offered', 'preview', 'add', 'takeBack', 'update'];
+
+const revoking = 'Their link stops working at once. To let them back in, invite them again.';
 
 for (const missing of parts) {
-  test(`nothing about sharing shows while ${missing} is missing`, async (t) => {
+  const left = missing === 'update';
+  test(`nothing about sharing shows while ${missing} is missing${left ? ', but a copy that exists can be taken back' : ''}`, async (t) => {
     const page = await start(t);
     await page.evaluate((missing) => {
       const changes = [window.change('a.md', { handle: 'h' })];
@@ -249,7 +252,10 @@ for (const missing of parts) {
       return true;
     }, missing);
     await shown(page, 'list', '[data-folder=f2]');
-    assert.deepEqual(await texts(page, 'list', '.copy swc-button'), []);
+    assert.deepEqual(
+      await texts(page, 'list', '.copy swc-button'),
+      left ? ['Take back', 'Cancel'] : []
+    );
     await network(page);
     assert.equal(
       await page.evaluate(() => window.all('net', '[data-action=share-folder]').length),
@@ -259,7 +265,9 @@ for (const missing of parts) {
     await page.until(() => !!window.asked());
     assert.equal(
       (await page.evaluate(() => window.asked()))[1],
-      'Their link stops working at once. To let them back in, invite them again.'
+      left
+        ? `${revoking} Changes in their copies of folders that you haven’t accepted are kept for 7 days.`
+        : revoking
     );
     await click(page, 'ask', '[data-cancel]');
     await gone(page, 'ask');
@@ -268,28 +276,34 @@ for (const missing of parts) {
     await click(page, 'invite', '[data-action=create-guest-link]');
     await shown(page, 'invite', '[data-guest-invite=link]');
     assert.equal(await page.evaluate(() => !!window.at('invite', '[data-shared]')), false);
-    assert.deepEqual(await calls(page, ...parts, 'update'), []);
+    assert.deepEqual(await calls(page, ...parts), []);
+    if (left) {
+      await page.evaluate(() => {
+        window.app.show('guest-files');
+        return true;
+      });
+      await click(page, 'list', '[data-folder=f1] [data-action=take-back]');
+      await confirmed(page);
+      await page.until(() => window.calls('takeBack').length === 1);
+      assert.deepEqual(await calls(page, ...parts), [['takeBack', 'f1']]);
+    }
     assert.deepEqual(page.errors, []);
   });
 }
 
-test('with all four, sharing and taking back show, and updating only with update', async (t) => {
+test('with all five, sharing, taking back and updating show', async (t) => {
   const page = await start(t);
-  for (const [without, buttons] of [
-    [['update'], ['Take back', 'Cancel']],
-    [[], ['Update the copy', 'Take back', 'Cancel']],
-  ]) {
-    await page.evaluate((without) => {
-      window.use({}, [window.folder(), window.folder({ id: 'f2', state: 'copying' })], without);
-      window.app.show('guest-files');
-      return true;
-    }, without);
-    await page.until(
-      (count) => window.all('list', '.copy swc-button').length === count,
-      buttons.length
-    );
-    assert.deepEqual(await texts(page, 'list', '.copy swc-button'), buttons);
-  }
+  await page.evaluate(() => {
+    window.use({}, [window.folder(), window.folder({ id: 'f2', state: 'copying' })]);
+    window.app.show('guest-files');
+    return true;
+  });
+  await page.until(() => window.all('list', '.copy swc-button').length === 3);
+  assert.deepEqual(await texts(page, 'list', '.copy swc-button'), [
+    'Update the copy',
+    'Take back',
+    'Cancel',
+  ]);
   await network(page);
   assert.equal(
     await page.evaluate(() => window.all('net', '[data-action=share-folder]').length),
