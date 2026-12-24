@@ -29,6 +29,7 @@ export class SliccDock extends HTMLElement {
   accepts: string[] = [];
   #api: DockviewApi | null = null;
   #contents = new Map<string, HTMLElement>();
+  #container: HTMLElement | null = null;
 
   get api(): DockviewApi {
     if (!this.#api) this.#mount();
@@ -63,6 +64,7 @@ export class SliccDock extends HTMLElement {
     const container = document.createElement('div');
     container.className = 'root';
     root.replaceChildren(container);
+    this.#container = container;
     const api = createDockview(container, {
       theme,
       createComponent: ({ id, name }) => this.#create(id, name),
@@ -123,6 +125,13 @@ export class SliccDock extends HTMLElement {
 
   #dispatch(type: string, detail: unknown): void {
     this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
+  }
+
+  measure(): void {
+    const { api } = this;
+    const { clientWidth: width, clientHeight: height } = this.#container as HTMLElement;
+    if (!width || !height || (width === api.width && height === api.height)) return;
+    api.layout(width, height);
   }
 
   has(id: string): boolean {

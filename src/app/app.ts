@@ -227,6 +227,7 @@ export class SliccApp extends ThemedElement {
   #settled = new WeakSet<AgentPort>();
   #visible: Visible | null = null;
   #cramped = false;
+  #railed = '';
 
   constructor() {
     super();
@@ -677,6 +678,15 @@ export class SliccApp extends ThemedElement {
       this.#updates(layout);
       this.#retitle();
     });
+    this.#refit();
+  }
+
+  #refit(): void {
+    const rails = this.renderRoot.querySelectorAll('.rail:not(:empty)').length;
+    const railed = `${this.screen} ${rails}`;
+    if (railed === this.#railed) return;
+    this.#railed = railed;
+    this.dock.measure();
   }
 
   #resurface(model: SliccModel): void {
