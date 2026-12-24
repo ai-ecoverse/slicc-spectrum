@@ -19,8 +19,11 @@ import {
   answerable,
   baseOf,
   blockedLine,
+  changesIn,
   dateOf,
+  deleteLabel,
   deletion,
+  deletions,
   type FileView,
   type FolderView,
   failures,
@@ -29,7 +32,10 @@ import {
   foldersOf,
   linked,
   linkedLine,
+  listable,
+  movedLine,
   name,
+  number,
   placed,
   type Section,
   sectionOf,
@@ -37,6 +43,8 @@ import {
   statusWords,
   waitingFiles,
 } from './guest-files-view.ts';
+import { updateCopy } from './guest-share.ts';
+import { copyPort, sharePort, takeBackQuestion } from './guest-share-view.ts';
 import { isolated, said, shownLabel } from './hidden-text.ts';
 import { list } from './vault.ts';
 import { ViewScroll, ViewState } from './view-state.ts';
@@ -45,12 +53,16 @@ export const sectionTitles: Record<Section, string> = {
   steers: 'Files that guide the agent',
   runs: 'Files that run, or change what runs',
   rest: 'Other files',
+  deleted: 'Deleted files',
 };
 
 export const hiddenLine = 'Hidden files at the top of their folder aren’t listed.';
 
 export const partlyLinkedLine =
   'Some of these files go to a folder that is linked from outside SLICC. Accepting changes the real files there.';
+
+export const partlyLinkedDeletions =
+  'Some of these files are in a folder that is linked from outside SLICC. Accepting changes the real files there.';
 
 export const discardedLine =
   'Discarded files aren’t deleted. A file comes back here when the guest changes it.';
@@ -63,7 +75,7 @@ const keyOf = (folder: string, path: string): string => JSON.stringify([folder, 
 
 function moreLine(amount: number, listed: number): string {
   return listed
-    ? `and ${amount} more. They show once you’ve answered some of these.`
+    ? `and ${number(amount)} more. They show once you’ve answered some of these.`
     : `${files(amount)}. They show once you’ve answered some of the others.`;
 }
 
@@ -73,7 +85,7 @@ export function acceptQuestion(
   left: number,
   outside = ''
 ): ConfirmOptions {
-  const parts = (['added', 'modified', 'deleted'] as const)
+  const parts = (['added', 'modified'] as const)
     .map((status) => ({
       word: statusWords[status].toLowerCase(),
       amount: picked.filter((file) => file.status === status).length,
@@ -93,7 +105,7 @@ export function acceptQuestion(
     title: `Accept ${files(picked.length)}?`,
     body: `In ${isolated(folder.into as string)}, ${list(parts)}.${outside && ` ${outside}`}${stay}`,
     action: 'Accept all',
-    variant: picked.some((file) => file.status === 'deleted') ? 'destructive' : 'confirmation',
+    variant: 'confirmation',
   };
 }
 
@@ -106,6 +118,7 @@ export class SliccGuestFiles extends ModelElement {
     drafts: { state: true },
     placing: { state: true },
     placeErrors: { state: true },
+    taking: { state: true },
   };
   declare busy: ReadonlySet<string>;
   declare errors: ReadonlyMap<string, ReadonlyMap<string, string>>;
@@ -113,6 +126,7 @@ export class SliccGuestFiles extends ModelElement {
   declare drafts: ReadonlyMap<string, string>;
   declare placing: ReadonlySet<string>;
   declare placeErrors: ReadonlyMap<string, string>;
+  declare taking: ReadonlySet<string>;
   #told = new ViewState<Told>(this, toldKey, () => 'no');
   #scroll = new ViewScroll(this, 'guest-files:scroll', {
     scroller: () => this.renderRoot.querySelector<HTMLElement>('.list'),
@@ -164,6 +178,7 @@ export class SliccGuestFiles extends ModelElement {
       .who,
       .part-head,
       .line,
+      .copy,
       .place,
       .told,
       .more {
@@ -182,6 +197,11 @@ export class SliccGuestFiles extends ModelElement {
       }
       .who .linked {
         margin-block-start: var(--swc-spacing-75);
+      }
+      .copy {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--swc-spacing-100);
       }
       .part-head {
         display: flex;
@@ -332,6 +352,7 @@ export class SliccGuestFiles extends ModelElement {
     this.drafts = new Map();
     this.placing = new Set();
     this.placeErrors = new Map();
+    this.taking = new Set();
   }
 
   focus(): void {
@@ -385,7 +406,7 @@ export class SliccGuestFiles extends ModelElement {
   }
 
   async #accept(folder: FolderView, file: FileView): Promise<void> {
-    if (file.status === 'deleted' && !(await confirm(deletion(placed(folder, file.path))))) return;
+    if (file.status === 'deleted' && !(await confirm(deletion(folder, file)))) return;
     await this.#answer('accept', folder, [file]);
   }
 
@@ -397,12 +418,20 @@ export class SliccGuestFiles extends ModelElement {
       await this.#answer('accept', folder, picked);
   }
 
-  #outside(folder: FolderView, picked: readonly FileView[]): string {
+  async #deleteAll(folder: FolderView, picked: readonly FileView[]): Promise<void> {
+    const outside = this.#outside(folder, picked, partlyLinkedDeletions);
+    if (await confirm(deletions(folder, picked, outside)))
+      await this.#answer('accept', folder, picked);
+  }
+
+  #outside(
+    folder: FolderView,
+    picked: readonly FileView[],
+    partly: string = partlyLinkedLine
+  ): string {
     if (folder.into === null) return '';
     if (linked(this.model, folder.into)) return linkedLine;
-    return picked.some((file) => linked(this.model, placed(folder, file.path)))
-      ? partlyLinkedLine
-      : '';
+    return picked.some((file) => linked(this.model, placed(folder, file.path))) ? partly : '';
   }
 
   #linked(folder: FolderView): TemplateResult | typeof nothing {
@@ -459,8 +488,44 @@ export class SliccGuestFiles extends ModelElement {
     }
   }
 
+  async #takeBack(folder: FolderView, asks: boolean): Promise<void> {
+    const { id } = folder;
+    const model = this.model;
+    if (asks && !(await confirm(takeBackQuestion(folder)))) return;
+    const port = copyPort(model);
+    if (!port || this.model !== model || this.taking.has(id)) return;
+    this.taking = new Set([...this.taking, id]);
+    this.groupErrors = put(this.groupErrors, id, null);
+    try {
+      await port.takeBack(id);
+    } catch (error) {
+      if (this.model === model) this.groupErrors = put(this.groupErrors, id, failure(error));
+    }
+    if (this.model !== model) return;
+    this.taking = new Set([...this.taking].filter((other) => other !== id));
+    await this.updateComplete;
+    if (this.ownerDocument.activeElement === this.ownerDocument.body) this.focus();
+  }
+
+  #copy(folder: FolderView): TemplateResult | typeof nothing {
+    const { id, path, state } = folder;
+    if (path === null || !copyPort(this.model)) return nothing;
+    const taking = this.taking.has(id);
+    const at = shownLabel(baseOf(path));
+    const whole = !!sharePort(this.model);
+    if (state === 'copying' && !whole) return nothing;
+    if (state === 'copying')
+      return html`<div class="copy"><swc-button size="s" variant="secondary" fill-style="outline" data-action="cancel-copy" accessible-label=${`Cancel the copy of ${at}`} ?pending=${taking} @click=${() => this.#takeBack(folder, false)}>Cancel</swc-button></div>`;
+    if (state !== 'ready' && state !== 'failed') return nothing;
+    const updates = state === 'ready' && whole;
+    return html`<div class="copy">
+      ${updates ? html`<swc-button size="s" variant="secondary" fill-style="outline" data-action="update-copy" accessible-label=${`Update the copy of ${at}`} ?disabled=${taking} @click=${() => updateCopy(this.model as SliccModel, folder)}>Update the copy</swc-button>` : nothing}
+      <swc-button size="s" variant="secondary" fill-style="outline" data-action="take-back" accessible-label=${`Take back the copy of ${at}`} ?pending=${taking} @click=${() => this.#takeBack(folder, true)}>Take back</swc-button>
+    </div>`;
+  }
+
   #placing(folder: FolderView): TemplateResult | typeof nothing {
-    if (folder.path !== null) return nothing;
+    if (folder.path !== null || !answerable(folder)) return nothing;
     const { id, into } = folder;
     const placeable = !!this.model?.guestFolders?.place && !watchOnly(this.model);
     const draft = this.drafts.get(id);
@@ -497,13 +562,15 @@ export class SliccGuestFiles extends ModelElement {
 
   #row(folder: FolderView, file: FileView): TemplateResult {
     const { path, status, blocked } = file;
-    const port = watchOnly(this.model) ? undefined : this.model?.guestFolders;
+    const port =
+      watchOnly(this.model) || !answerable(folder) ? undefined : this.model?.guestFolders;
     const error = this.errors.get(folder.id)?.get(path);
     const busy = this.busy.has(keyOf(folder.id, path));
     const label = shownLabel(baseOf(path));
     const where = folderIn(path);
     const size = sizeOf(file);
-    const opens = sectionOf(file) === 'rest' && !file.handle && !blocked && folder.into !== null;
+    const opens = file.look === null && !file.handle && !blocked && folder.into !== null;
+    const moved = movedLine(file);
     return html`<li data-path=${path} data-blocked=${blocked ?? nothing}>
       <button type="button" class="open" data-action="open-guest-file" @click=${() => this.#open(folder, file)}>
         <span class="name">${name(baseOf(path))}</span>
@@ -513,6 +580,7 @@ export class SliccGuestFiles extends ModelElement {
         ${port?.accept && file.handle ? html`<swc-action-button size="s" quiet data-action="accept" accessible-label=${`Accept ${label}`} ?disabled=${busy} @click=${() => this.#accept(folder, file)}>Accept</swc-action-button>` : nothing}
         ${port?.discard && file.version ? html`<swc-action-button size="s" quiet data-action="discard" accessible-label=${`Discard ${label}`} ?disabled=${busy} @click=${() => this.#answer('discard', folder, [file])}>Discard</swc-action-button>` : nothing}
       </span>
+      ${moved === nothing ? nothing : html`<p class="hint" data-moved>${moved}</p>`}
       ${blocked ? html`<p class="why" data-why><swc-icon-alert-triangle size="s" aria-hidden="true"></swc-icon-alert-triangle><span>${blockedLine(blocked)}</span></p>` : nothing}
       ${opens && port?.accept ? html`<p class="hint" data-opens>Open it to accept it.</p>` : nothing}
       ${error ? html`<p class="problem" role="alert" data-error><swc-icon-alert-diamond size="s" aria-hidden="true"></swc-icon-alert-diamond><span>${said(error)}</span></p>` : nothing}
@@ -524,12 +592,20 @@ export class SliccGuestFiles extends ModelElement {
     const more = folder.more[section];
     if (!listed.length && !more) return nothing;
     const accepts =
-      !!this.model?.guestFolders?.accept && !watchOnly(this.model) && folder.into !== null;
-    const all = accepts && section === 'rest' && listed.some((file) => file.handle);
+      answerable(folder) &&
+      !!this.model?.guestFolders?.accept &&
+      !watchOnly(this.model) &&
+      folder.into !== null;
+    const picked = accepts ? listed.filter((file) => file.handle) : [];
     const busy = listed.some((file) => this.busy.has(keyOf(folder.id, file.path)));
-    const opened = accepts && section !== 'rest' && listed.some((file) => !file.blocked);
+    const alone = section === 'steers' || section === 'runs';
+    const opened = accepts && alone && listed.some((file) => !file.blocked);
+    const all =
+      section === 'deleted'
+        ? html`<swc-action-button size="s" quiet data-action="delete-files" ?disabled=${busy} @click=${() => this.#deleteAll(folder, picked)}>${deleteLabel(picked.length)}</swc-action-button>`
+        : html`<swc-action-button size="s" quiet data-action="accept-all" ?disabled=${busy} @click=${() => this.#acceptAll(folder)}>Accept all</swc-action-button>`;
     return html`<section class="part" data-section=${section}>
-      <div class="part-head"><h4>${sectionTitles[section]}</h4>${all ? html`<swc-action-button size="s" quiet data-action="accept-all" ?disabled=${busy} @click=${() => this.#acceptAll(folder)}>Accept all</swc-action-button>` : nothing}</div>
+      <div class="part-head"><h4>${sectionTitles[section]}</h4>${picked.length ? all : nothing}</div>
       ${opened ? html`<p class="hint" data-opens>Open a file to accept it.</p>` : nothing}
       <ul aria-label=${sectionTitles[section]}>${repeat(
         listed,
@@ -543,14 +619,20 @@ export class SliccGuestFiles extends ModelElement {
   #state(folder: FolderView): TemplateResult | typeof nothing {
     const { state, progress, note, until } = folder;
     const line = (content: unknown) => html`<p class="line" data-line=${state}>${content}</p>`;
+    const noted = note ? html`<p class="line" data-note>${said(note)}</p>` : nothing;
+    const kept = (what: string) =>
+      until === null ? nothing : ` ${what} are kept until ${dateOf(until)}.`;
     if (state === 'copying')
-      return line(progress === null ? 'Copying the folder.' : `Copying the folder: ${progress}%.`);
+      return html`${line(progress === null ? 'Copying the folder.' : `Copying the folder: ${progress}%.`)}${noted}`;
+    if (state === 'updating')
+      return html`${line(`${progress === null ? 'Updating the copy.' : `Updating the copy: ${progress}%.`} Until it’s done, files can be opened but not accepted.`)}${noted}`;
     if (state === 'failed') return line(said(note || 'These files couldn’t be read.'));
     if (state === 'unknown') return line('This folder can’t be shown here.');
-    if (state === 'ready') return nothing;
-    return line(
-      html`${name(folder.guest)}’s access has ended.${until === null ? nothing : ` Their files are kept until ${dateOf(until)}.`}`
-    );
+    if (state === 'ready')
+      return html`${folder.path !== null && !changesIn(folder) ? line('No changes are waiting.') : nothing}${noted}`;
+    if (folder.takenBack)
+      return line(html`You took this copy back.${kept('The changes you haven’t accepted')}`);
+    return line(html`${name(folder.guest)}’s access has ended.${kept('Their files')}`);
   }
 
   #lost(folder: FolderView): TemplateResult[] {
@@ -567,7 +649,7 @@ export class SliccGuestFiles extends ModelElement {
 
   #folder(folder: FolderView): TemplateResult {
     const { id, path, odd } = folder;
-    const shown = answerable(folder);
+    const shown = listable(folder);
     return html`<section class="folder" data-folder=${id} data-state=${folder.state}>
       <div class="who">
         <h3 data-guest>${name(folder.guest)}</h3>
@@ -575,9 +657,10 @@ export class SliccGuestFiles extends ModelElement {
         ${shown && path !== null ? this.#linked(folder) : nothing}
       </div>
       ${this.#state(folder)}
-      ${shown ? this.#placing(folder) : nothing}
+      ${this.#copy(folder)}
+      ${this.#placing(folder)}
       ${this.#lost(folder)}
-      ${shown ? (['steers', 'runs', 'rest'] as const).map((section) => this.#part(folder, section)) : nothing}
+      ${shown ? (['steers', 'runs', 'rest', 'deleted'] as const).map((section) => this.#part(folder, section)) : nothing}
       ${shown && path === null ? html`<p class="line" data-hidden-files>${hiddenLine}</p>` : nothing}
       ${shown && odd ? html`<p class="line" data-odd=${odd}>${files(odd)} can’t be shown here.</p>` : nothing}
     </section>`;
@@ -588,7 +671,8 @@ export class SliccGuestFiles extends ModelElement {
     const folders = foldersOf(this.model).filter(
       (folder) =>
         !answerable(folder) ||
-        folder.files.length + folder.odd + Object.values(folder.more).reduce((a, b) => a + b) > 0 ||
+        (folder.state === 'ready' && folder.path !== null) ||
+        changesIn(folder) > 0 ||
         this.errors.has(folder.id) ||
         this.groupErrors.has(folder.id)
     );

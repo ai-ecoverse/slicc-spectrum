@@ -2077,12 +2077,20 @@ export interface GuestPort extends Subscribable<GuestEvents> {
   fromInvite?(): boolean;
 }
 
-export type GuestFolderState = 'copying' | 'ready' | 'failed' | 'kept';
+export type GuestFolderState = 'copying' | 'updating' | 'ready' | 'failed' | 'kept';
 
 export type GuestFileLook = 'steers' | 'runs';
 
 export type GuestFileBlock =
-  'owner-changed' | 'link' | 'special' | 'git' | 'name' | 'clash' | 'large' | 'unreadable';
+  | 'owner-changed'
+  | 'not-copied'
+  | 'link'
+  | 'special'
+  | 'git'
+  | 'name'
+  | 'clash'
+  | 'large'
+  | 'unreadable';
 
 export interface GuestChange {
   path: string;
@@ -2092,6 +2100,9 @@ export interface GuestChange {
   look: GuestFileLook | null;
   blocked?: GuestFileBlock;
   handle?: string;
+  movedTo?: string;
+  movedFrom?: string;
+  arrived?: true;
 }
 
 export interface GuestFolder {
@@ -2105,7 +2116,7 @@ export interface GuestFolder {
   behind?: number;
   until?: number;
   changes: readonly GuestChange[];
-  more?: { steers: number; runs: number; rest: number };
+  more?: { steers: number; runs: number; rest: number; deleted?: number };
 }
 
 export interface GuestFileLooked {
@@ -2122,6 +2133,40 @@ export interface GuestFilesOutcome {
   failed: { path: string; why: string }[];
 }
 
+export type GuestFolderLeftReason =
+  'secret' | 'link' | 'large' | 'special' | 'hidden' | 'repository' | 'unreadable';
+
+export interface GuestFolderLeft {
+  path: string;
+  why: GuestFolderLeftReason;
+  found?: 'name' | 'key' | 'vault';
+  handle?: string;
+}
+
+export interface GuestFolderNewer {
+  path: string;
+  status: ChangeStatus;
+}
+
+export interface GuestFolderPreview {
+  path: string;
+  files: number;
+  bytes: number;
+  ignored: number;
+  left: GuestFolderLeft[];
+  more?: number;
+  newer?: GuestFolderNewer[];
+  moreNewer?: number;
+  handle?: string;
+  refused?: string;
+  locked?: true;
+}
+
+export interface GuestFolderPick {
+  preview: string;
+  secrets?: string[];
+}
+
 export interface GuestFoldersEvents {
   folders: readonly GuestFolder[];
 }
@@ -2132,6 +2177,11 @@ export interface GuestFoldersPort extends Subscribable<GuestFoldersEvents> {
   accept?(id: string, items: { path: string; handle: string }[]): Promise<GuestFilesOutcome>;
   discard?(id: string, items: { path: string; version: string }[]): Promise<GuestFilesOutcome>;
   place?(id: string, into: string): Promise<void>;
+  offered?(agentId: string): Promise<readonly string[]>;
+  preview?(agentId: string, path: string, copy?: string): Promise<GuestFolderPreview>;
+  add?(seat: string, folder: GuestFolderPick): Promise<void>;
+  takeBack?(id: string): Promise<void>;
+  update?(id: string, folder: GuestFolderPick): Promise<void>;
 }
 
 export type SupportState =
