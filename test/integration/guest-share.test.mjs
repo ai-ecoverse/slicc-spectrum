@@ -96,7 +96,17 @@ async function start(t, query = {}, { width = 1280, height = 800 } = {}) {
           return true;
         },
         list: () => port.folders,
+        agrees: true,
+        shares() {
+          if (this.agrees === 'throws') throw new Error('Not now.');
+          return this.agrees === 'promise' ? Promise.resolve(true) : this.agrees;
+        },
+        say: (agrees) => {
+          port.agrees = agrees;
+          return port.set(port.folders);
+        },
       };
+      if (without.includes('shares')) delete port.shares;
       const defaults = {
         offered: () => ['/work/a', '/work/b'],
         preview: (_agent, path) => window.preview({ path }),
@@ -237,20 +247,38 @@ const parts = ['offered', 'preview', 'add', 'takeBack', 'update'];
 
 const revoking = 'Their link stops working at once. To let them back in, invite them again.';
 
-for (const missing of parts) {
-  const left = missing === 'update';
-  test(`nothing about sharing shows while ${missing} is missing${left ? ', but a copy that exists can be taken back' : ''}`, async (t) => {
+const allows = [
+  ...parts.map((method) => [`${method} is missing`, { without: [method] }]),
+  ['shares is missing', { without: ['shares'] }],
+  ['shares() is false', { agrees: false }],
+  ['shares() is 1', { agrees: 1 }],
+  ['shares() is a promise', { agrees: 'promise' }],
+  ['shares() throws', { agrees: 'throws' }],
+  ['shares isn’t a function', { shares: true }],
+];
+
+for (const [name, { without = [], agrees = true, shares }] of allows) {
+  const left = !parts.slice(0, 4).includes(without[0]);
+  test(`nothing about sharing shows while ${name}${left ? ', but a copy that exists can be taken back' : ''}`, async (t) => {
     const page = await start(t);
-    await page.evaluate((missing) => {
-      const changes = [window.change('a.md', { handle: 'h' })];
-      window.use(
-        {},
-        [window.folder({ changes }), window.folder({ id: 'f2', state: 'copying' })],
-        [missing]
-      );
-      window.app.show('guest-files');
-      return true;
-    }, missing);
+    await page.evaluate(
+      (without, agrees, shares) => {
+        const changes = [window.change('a.md', { handle: 'h' })];
+        window.use(
+          {},
+          [window.folder({ changes }), window.folder({ id: 'f2', state: 'copying' })],
+          without
+        );
+        const port = window.model.guestFolders;
+        if (shares) port.shares = shares;
+        port.say(agrees);
+        window.app.show('guest-files');
+        return true;
+      },
+      without,
+      agrees,
+      shares ?? null
+    );
     await shown(page, 'list', '[data-folder=f2]');
     assert.deepEqual(await texts(page, 'list', '.copy swc-button'), left ? ['Take back'] : []);
     await network(page);
@@ -288,7 +316,7 @@ for (const missing of parts) {
   });
 }
 
-test('with all five, sharing, taking back and updating show', async (t) => {
+test('with all five and a yes from shares(), sharing, taking back and updating show', async (t) => {
   const page = await start(t);
   await page.evaluate(() => {
     window.use({}, [window.folder(), window.folder({ id: 'f2', state: 'copying' })]);
@@ -311,6 +339,108 @@ test('with all five, sharing, taking back and updating show', async (t) => {
     await text(page, 'invite', '[data-folders] sp-help-text'),
     'Optional. Your guest gets a copy of each folder you add.'
   );
+  assert.deepEqual(page.errors, []);
+});
+
+test('what is offered follows shares() while the page is open', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => {
+    window.use({}, [window.folder(), window.folder({ id: 'f2', state: 'copying' })]);
+    window.app.show('guest-files');
+    return true;
+  });
+  const say = (agrees) => page.evaluate((agrees) => window.model.guestFolders.say(agrees), agrees);
+  const count = (where, selector, amount) =>
+    page.until(
+      (where, selector, amount) => window.all(where, selector).length === amount,
+      where,
+      selector,
+      amount
+    );
+  await count('list', '.copy swc-button', 3);
+  await say(false);
+  await count('list', '.copy swc-button', 1);
+  assert.deepEqual(await texts(page, 'list', '.copy swc-button'), ['Take back']);
+  await say(true);
+  await count('list', '.copy swc-button', 3);
+
+  await network(page);
+  const row = '[data-action=share-folder]';
+  await count('net', row, 2);
+  await say(false);
+  await count('net', row, 0);
+  await say(true);
+  await count('net', row, 2);
+
+  await fromRow(page);
+  await pick(page, 'share', '/work/a');
+  await shown(page, 'share', '[data-count]');
+  await say(false);
+  await gone(page, 'share');
+  assert.deepEqual(await calls(page, 'add', 'update', 'takeBack'), []);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a share that was already sent is waited for when shares() changes', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => {
+    window.adding = window.later();
+    return window.use({ add: () => window.adding.promise });
+  });
+  await fromRow(page);
+  await pick(page, 'share', '/work/a');
+  await send(page, 'share');
+  await shown(page, 'share', '[data-action=share-send][pending]');
+  await page.evaluate(() => window.model.guestFolders.say(false));
+  await wait(100);
+  assert.equal(
+    await page.evaluate(() => !!window.at('share', '[data-action=share-send][pending]')),
+    true
+  );
+  await page.evaluate(() => {
+    window.adding.reject(new Error('The disk is full.'));
+    return true;
+  });
+  await shown(page, 'share', '[data-error=send]');
+  assert.equal(await text(page, 'share', '[data-error=send]'), 'The disk is full.');
+  assert.equal((await calls(page, 'add')).length, 1);
+  await click(page, 'share', '[data-action=share-again]');
+  await gone(page, 'share');
+  assert.deepEqual(page.errors, []);
+});
+
+test('the invite follows shares() too, and says which folders weren’t shared', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => window.use());
+  await fromInvite(page);
+  await add(page, '/work/a');
+  await click(page, 'invite', '[data-action=choose-folder]');
+  await shown(page, 'invite', '.pick');
+  const say = (agrees) => page.evaluate((agrees) => window.model.guestFolders.say(agrees), agrees);
+  await say(false);
+  await shown(page, 'invite', '#guest-name');
+  assert.equal(await page.evaluate(() => !!window.at('invite', '[data-folders]')), false);
+  assert.equal(await page.evaluate(() => window.at('invite', '#guest-name').value), 'Ines');
+  await say(true);
+  await shown(page, 'invite', '[data-folders="1"]');
+  await say(false);
+  await page.until(() => !window.at('invite', '[data-folders]'));
+  await click(page, 'invite', '[data-action=create-guest-link]');
+  await shown(page, 'invite', '[data-state=failed]');
+  assert.equal(
+    await text(page, 'invite', '[data-shared] li'),
+    'a3 files (2 KB) Folders can’t be shared from this page right now.'
+  );
+  assert.match(
+    await page.evaluate(() => window.at('invite', '[data-copy=guest-url]').value),
+    /^https:/
+  );
+  assert.deepEqual(await calls(page, 'add'), []);
+  await say(true);
+  await click(page, 'invite', '[data-action=share-folder-again]');
+  await send(page, 'invite');
+  await shown(page, 'invite', '[data-state=started]');
+  assert.equal((await calls(page, 'add')).length, 1);
   assert.deepEqual(page.errors, []);
 });
 

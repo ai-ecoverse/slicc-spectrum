@@ -2182,6 +2182,7 @@ export interface GuestFoldersPort extends Subscribable<GuestFoldersEvents> {
   add?(seat: string, folder: GuestFolderPick): Promise<void>;
   takeBack?(id: string): Promise<void>;
   update?(id: string, folder: GuestFolderPick): Promise<void>;
+  shares?(): boolean;
 }
 
 export type SupportState =

@@ -200,6 +200,7 @@ export class SliccGuestInvite extends LitElement {
   #seat: GuestSeat | null = null;
   #attempt: Promise<GuestSeat | null> | null = null;
   #trying: Chosen | null = null;
+  #off: (() => void) | null = null;
 
   constructor() {
     super();
@@ -323,19 +324,23 @@ export class SliccGuestInvite extends LitElement {
 
   #focus(selector: string): void {
     void this.updateComplete.then(async () => {
-      const target = this.renderRoot.querySelector<LitElement>(selector);
+      const target =
+        this.renderRoot.querySelector<LitElement>(selector) ??
+        this.renderRoot.querySelector<LitElement>('swc-button[slot=button]');
       await target?.updateComplete;
       target?.focus();
     });
   }
 
   protected firstUpdated(): void {
+    this.#off = this.model?.guestFolders?.on('folders', () => this.requestUpdate()) ?? null;
     this.#dialog.showModal();
     this.#focus('#guest-name');
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.#off?.();
     this.url = '';
     this.#result.resolve(this.#seat);
   }
@@ -625,7 +630,7 @@ export class SliccGuestInvite extends LitElement {
       <ul aria-labelledby="shared-folders">${this.shared.map(
         ({ folder, state, why }) => html`<li data-path=${folder.path} data-state=${state}>
           <span class="two"><span>${name(baseOf(folder.path))}</span><span data-amount>${chosenLine(folder)}</span></span>
-          ${state === 'failed' ? html`<swc-button size="s" variant="secondary" fill-style="outline" data-action="share-folder-again" accessible-label=${`Try again with ${shownLabel(baseOf(folder.path))}`} ?disabled=${this.#sharing} @click=${() => this.#again(folder)}>Try again</swc-button>` : html`<span class="muted" role="status">${state === 'started' ? 'Copying started' : state === 'sending' ? busy('Starting the copy') : 'Waiting'}</span>`}
+          ${state === 'failed' ? (sharePort(this.model) ? html`<swc-button size="s" variant="secondary" fill-style="outline" data-action="share-folder-again" accessible-label=${`Try again with ${shownLabel(baseOf(folder.path))}`} ?disabled=${this.#sharing} @click=${() => this.#again(folder)}>Try again</swc-button>` : nothing) : html`<span class="muted" role="status">${state === 'started' ? 'Copying started' : state === 'sending' ? busy('Starting the copy') : 'Waiting'}</span>`}
           ${state === 'failed' ? problemFact(said(why), 'folder') : nothing}
         </li>`
       )}</ul>

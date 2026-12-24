@@ -293,14 +293,16 @@ export class ShareSteps implements ReactiveController {
     this.#options = options;
     const { model } = options;
     const update = () => this.#host.requestUpdate();
+    const check = () => {
+      if (sharePort(model) || this.sending) update();
+      else this.#close(false);
+    };
     const vault = model.vault;
     this.#locked = vault?.status()?.locked ?? false;
     this.#off = [
-      (model.guestFolders as GuestFoldersPort).on('folders', update),
+      (model.guestFolders as GuestFoldersPort).on('folders', check),
       ...(vault ? [vault.on('status', () => this.#vault())] : []),
-      ...onWatch(model, () => {
-        if (!sharePort(model)) this.#close(false);
-      }),
+      ...onWatch(model, check),
       model.files.on('mounts', update),
     ];
     this.#show(options.start ?? null);
@@ -370,10 +372,11 @@ export class ShareSteps implements ReactiveController {
     else this.#show(null);
   }
 
-  async load(): Promise<void> {
+  async load(failed = false): Promise<void> {
     const { model, agentId, copy } = this.#options as StepsOptions;
     const { picked } = this;
     const port = sharePort(model);
+    if (!port && !failed) return this.#close(false);
     const asked = ++this.#asked;
     this.folders = null;
     this.view = null;
@@ -449,7 +452,7 @@ export class ShareSteps implements ReactiveController {
       this.sending = false;
       this.refused = failure(error);
       this.#turnedOff = secrets.length > 0;
-      await this.load();
+      await this.load(true);
     }
   }
 

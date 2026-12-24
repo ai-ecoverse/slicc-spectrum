@@ -42,9 +42,17 @@ export function copies(model: SliccModel | null | undefined): boolean {
 export const copyPort = (model: SliccModel | null | undefined): CopyPort | null =>
   copies(model) && !watchOnly(model) ? (model?.guestFolders as CopyPort) : null;
 
+function agrees(port: GuestFoldersPort): boolean {
+  try {
+    return port.shares?.() === true;
+  } catch {
+    return false;
+  }
+}
+
 export function sharePort(model: SliccModel | null | undefined): SharePort | null {
   const port = copyPort(model);
-  return typeof port?.update === 'function' ? (port as SharePort) : null;
+  return typeof port?.update === 'function' && agrees(port) ? (port as SharePort) : null;
 }
 
 export interface LeftView {
