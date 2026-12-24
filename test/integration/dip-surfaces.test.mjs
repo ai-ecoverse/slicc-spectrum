@@ -197,6 +197,20 @@ async function press(page, which, selector) {
   await click(page, spot);
 }
 
+async function escape(page, closed) {
+  const answers = ['rawKeyDown', 'keyUp'].map((type) =>
+    page.send('Input.dispatchKeyEvent', {
+      type,
+      key: 'Escape',
+      code: 'Escape',
+      windowsVirtualKeyCode: 27,
+    })
+  );
+  const gone = page.until(closed);
+  await Promise.race([Promise.all(answers), gone]);
+  await gone;
+}
+
 async function tap(page, find) {
   const spot = await page.evaluate((find) => {
     const rect = new Function(`return ${find}`)().getBoundingClientRect();
@@ -345,8 +359,7 @@ test('a composer dip goes with its close button or Escape in it, stays gone afte
     { place: { state: 'live', text: 'Deploy target · In the composer' }, saved: [] }
   );
   await press(again, 'composer', '#lead');
-  await again.press('Escape');
-  await again.until(() => !window.composer('.dip-ask'));
+  await escape(again, () => !window.composer('.dip-ask'));
   assert.deepEqual(
     await again.evaluate(() => ({ place: window.placed('ask-b').state, refs: window.refs.length })),
     { place: 'away', refs: 0 }
@@ -623,8 +636,7 @@ test('an shtml=toolbar block puts a button in the top bar after the cone picker,
   });
   await loaded(page, 'tool');
   await press(page, 'tool', '#head');
-  await page.press('Escape');
-  await page.until(() => !window.popover().open && !window.bar('.tool-menu'));
+  await escape(page, () => !window.popover().open && !window.bar('.tool-menu'));
   assert.equal(await page.evaluate(() => window.licks().length), 1);
   await tap(page, 'window.bar(\'[data-action="toolbar-dip"]\')');
   await loaded(page, 'tool');
@@ -773,8 +785,7 @@ test("the top bar shows the picked cone's toolbar dips, swaps them with the cone
     { active: 'cone-sliccy', open: true, menu: 'cone-sliccy/tool-s/0' }
   );
   await press(page, 'tool', '#head');
-  await page.press('Escape');
-  await page.until(() => !window.bar('.tool-menu'));
+  await escape(page, () => !window.bar('.tool-menu'));
   await page.evaluate(() => {
     window.model.agent.select('scoop-wren');
     return true;
