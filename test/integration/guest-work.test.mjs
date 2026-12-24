@@ -294,7 +294,17 @@ test('the invite preselects it when it is offered, and sends only what is on', a
 
   await openInvite(page);
   await click(page, 'invite', '[data-action=guest-work]');
-  await choiceIs(page, { on: false, disabled: false, tools: 'Their tool calls' });
+  const other = always.replace('Their other tool calls', 'Their tool calls');
+  await choiceIs(page, {
+    on: false,
+    disabled: false,
+    tools: 'Their tool calls',
+    text: `${right} ${other}`,
+  });
+  await click(page, 'invite', '[data-action=guest-work]');
+  await choiceIs(page, { on: true, tools: 'Their other tool calls', text: `${right} ${always}` });
+  await click(page, 'invite', '[data-action=guest-work]');
+  await choiceIs(page, { on: false, text: `${right} ${other}` });
   assert.deepEqual(await create(page), { has: false, work: null });
   assert.deepEqual(page.errors, []);
 });

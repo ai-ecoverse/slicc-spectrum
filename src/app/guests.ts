@@ -34,7 +34,14 @@ import {
   silentLine,
 } from './guest-share.ts';
 import { type Chosen, chosenLine, sharePort, takenBy } from './guest-share-view.ts';
-import { describe, type OfferView, offerText, workLabel, workOffer } from './guest-work.ts';
+import {
+  describe,
+  type OfferView,
+  offerText,
+  toolsLabel,
+  workLabel,
+  workOffer,
+} from './guest-work.ts';
 import { said, shownLabel } from './hidden-text.ts';
 
 const hour = 3_600_000;
@@ -638,7 +645,7 @@ export class SliccGuestInvite extends LitElement {
       ) => {
         this.work = (event.target as HTMLInputElement).checked;
       }}>${workLabel}</sp-switch>
-      <sp-help-text id="guest-work-text" size="m" aria-live="polite">${said(offerText(offer))}</sp-help-text>
+      <sp-help-text id="guest-work-text" size="m" aria-live="polite">${said(offerText(offer, this.#free))}</sp-help-text>
     </div>`;
   }
 
@@ -706,7 +713,7 @@ export class SliccGuestInvite extends LitElement {
           </sp-picker>
         </div>
         ${this.#gate('messages', 'Their messages', this.messages)}
-        ${this.#gate('tools', this.#free ? 'Their other tool calls' : 'Their tool calls', this.tools)}
+        ${this.#gate('tools', toolsLabel(this.#free), this.tools)}
         ${this.#own()}
         ${this.#folders()}
       </div>

@@ -24,8 +24,11 @@ export const workLabel = 'Work in their own folder without asking me';
 const right =
   'Commands and changes there run right away. They can’t reach your files, the internet or your browser.';
 
-const always =
-  'Nothing gets into your folders until you accept it. Reading one of your files always asks you first. For everything else, “Their other tool calls” applies. The guest’s work uses your model.';
+export const toolsLabel = (free: boolean): string =>
+  free ? 'Their other tool calls' : 'Their tool calls';
+
+const always = (free: boolean): string =>
+  `Nothing gets into your folders until you accept it. Reading one of your files always asks you first. For everything else, “${toolsLabel(free)}” applies. The guest’s work uses your model.`;
 
 export interface OfferView {
   state: 'offered' | 'off';
@@ -46,8 +49,8 @@ export function workOffer(port: GuestPort | null | undefined): OfferView | null 
   }
 }
 
-export const offerText = (offer: OfferView): string =>
-  offer.state === 'off' ? offer.text : `${offer.text || right} ${always}`;
+export const offerText = (offer: OfferView, free: boolean): string =>
+  offer.state === 'off' ? offer.text : `${offer.text || right} ${always(free)}`;
 
 export interface WorkView {
   state: 'free' | 'asks' | 'held';
