@@ -1090,6 +1090,441 @@ test('a folder that fails leaves the link in place and can be tried again on its
   assert.deepEqual(page.errors, []);
 });
 
+const silent = 'SLICC didn’t answer. Try again.';
+
+const minuteTakes = (page, ms) =>
+  page.evaluate((ms) => {
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = (run, after, ...args) => real(run, after === 60_000 ? ms : after, ...args);
+    return true;
+  }, ms);
+
+const answer = (page, index, how = 'resolve', value) =>
+  page.evaluate(
+    (index, how, value) => {
+      window.adding[index][how](how === 'reject' ? new Error(value) : value);
+      return true;
+    },
+    index,
+    how,
+    value ?? null
+  );
+
+const rows = (page) =>
+  page.evaluate(() =>
+    window
+      .all('invite', '[data-shared] li')
+      .map((row) => [
+        row.dataset.path,
+        row.dataset.state,
+        window.said('invite', `[data-shared] li[data-path="${row.dataset.path}"] [data-error]`),
+      ])
+  );
+
+const holdAdds = (page) =>
+  page.evaluate(() => {
+    window.adding = [];
+    let count = 0;
+    return window.use({
+      preview: (_agent, path) => {
+        count += 1;
+        return window.preview({ path, handle: `p${count}` });
+      },
+      ...Object.fromEntries(
+        ['add', 'update'].map((method) => [
+          method,
+          () => {
+            const next = window.later();
+            window.adding.push(next);
+            return next.promise;
+          },
+        ])
+      ),
+    });
+  });
+
+test('a folder that gets no answer for a minute counts as failed, and the invite can be closed', async (t) => {
+  const page = await start(t);
+  await holdAdds(page);
+  await fromInvite(page);
+  await add(page, '/work/a');
+  await add(page, '/work/b');
+  await minuteTakes(page, 700);
+  await click(page, 'invite', '[data-action=create-guest-link]');
+  await shown(page, 'invite', '[data-state=sending]');
+  await page.press('Escape');
+  assert.deepEqual(await rows(page), [
+    ['/work/a', 'sending', null],
+    ['/work/b', 'waiting', null],
+  ]);
+  await shown(page, 'invite', '[data-action=done-guest]:not([disabled])');
+  assert.deepEqual(await rows(page), [
+    ['/work/a', 'failed', silent],
+    ['/work/b', 'failed', silent],
+  ]);
+  assert.equal((await calls(page, 'add')).length, 1, 'the next one isn’t sent meanwhile');
+
+  await answer(page, 0);
+  await shown(page, 'invite', '[data-state=started]');
+  assert.deepEqual(await rows(page), [
+    ['/work/a', 'started', null],
+    ['/work/b', 'failed', silent],
+  ]);
+  await click(page, 'invite', '[data-action=share-folder-again]');
+  await send(page, 'invite');
+  await page.until(() => window.adding.length === 2);
+  await answer(page, 1);
+  await page.until(() => window.all('invite', '[data-state=started]').length === 2);
+  await page.press('Escape');
+  await gone(page, 'invite');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a late refusal says why, and a late answer ends the steps that would send the folder again', async (t) => {
+  const page = await start(t);
+  await holdAdds(page);
+  await fromInvite(page);
+  await add(page, '/work/a');
+  await minuteTakes(page, 300);
+  await click(page, 'invite', '[data-action=create-guest-link]');
+  await shown(page, 'invite', '[data-state=failed]');
+  await answer(page, 0, 'reject', 'The disk is full.');
+  await page.until(
+    () => window.said('invite', '[data-shared] [data-error]') === 'The disk is full.'
+  );
+
+  await click(page, 'invite', '[data-action=share-folder-again]');
+  await send(page, 'invite');
+  await shown(page, 'invite', '[data-error=send]');
+  assert.equal(await text(page, 'invite', '[data-error=send]'), silent);
+  await shown(page, 'invite', '[data-count]');
+  await answer(page, 1);
+  await shown(page, 'invite', '[data-state=started]');
+  assert.deepEqual(
+    (await calls(page, 'add')).map(([, , { preview }]) => preview),
+    ['p1', 'p2']
+  );
+
+  assert.deepEqual(page.errors, []);
+});
+
+test('a second try that is refused because the first one worked after all isn’t an error', async (t) => {
+  const page = await start(t);
+  await holdAdds(page);
+  await fromInvite(page);
+  await add(page, '/work/a');
+  await minuteTakes(page, 2000);
+  await click(page, 'invite', '[data-action=create-guest-link]');
+  await shown(page, 'invite', '[data-state=failed]');
+  await click(page, 'invite', '[data-action=share-folder-again]');
+  await send(page, 'invite');
+  await page.until(() => window.adding.length === 2);
+  await answer(page, 0);
+  await answer(page, 1, 'reject', 'The guest already has this folder.');
+  await shown(page, 'invite', '[data-state=started]');
+  assert.deepEqual(await rows(page), [['/work/a', 'started', null]]);
+  assert.deepEqual(page.errors, []);
+});
+
+const fromPanel = async (page) => {
+  await page.evaluate(() => {
+    window.model.guestFolders.set([window.folder({ path: '/work/a', into: '/work/a' })]);
+    window.app.show('guest-files');
+    return true;
+  });
+  await click(page, 'list', '[data-action=update-copy]');
+};
+
+const pickFromRow = async (page) => {
+  await fromRow(page);
+  await pick(page, 'share', '/work/a');
+};
+
+for (const [name, method, begin] of [
+  ['sharing from the guest’s row', 'add', pickFromRow],
+  ['updating a copy', 'update', fromPanel],
+]) {
+  test(`${name} waits a minute for an answer, and a late one still counts`, async (t) => {
+    const page = await start(t);
+    await holdAdds(page);
+    await begin(page);
+    await shown(page, 'share', '[data-count]');
+    await minuteTakes(page, 700);
+    await send(page, 'share');
+    await shown(page, 'share', '[data-action=share-send][pending]');
+    await page.press('Escape');
+    assert.equal(await page.evaluate(() => !!window.at('share', '[pending]')), true);
+    await shown(page, 'share', '[data-error=send]');
+    assert.equal(await text(page, 'share', '[data-error=send]'), silent);
+    assert.equal(
+      await page.evaluate(() =>
+        window.at('share', '[data-action=share-back]').hasAttribute('disabled')
+      ),
+      false
+    );
+    await answer(page, 0, 'reject', 'The disk is full.');
+    await page.until(() => window.said('share', '[data-error=send]') === 'The disk is full.');
+
+    await send(page, 'share');
+    await page.until(() => window.said('share', '[data-error=send]') === null);
+    await shown(page, 'share', '[data-error=send]');
+    await answer(page, 1);
+    await gone(page, 'share');
+    assert.deepEqual(
+      (await calls(page, method)).map(([, , { preview }]) => preview),
+      ['p1', 'p2']
+    );
+    if (method === 'add') await shown(page, 'list', '.bar');
+    assert.deepEqual(page.errors, []);
+  });
+
+  test(`${name} can be left after a minute, and isn’t an error if the first try worked after all`, async (t) => {
+    const page = await start(t);
+    await holdAdds(page);
+    await begin(page);
+    await minuteTakes(page, 2000);
+    await send(page, 'share');
+    await shown(page, 'share', '[data-error=send]');
+    await send(page, 'share');
+    await page.until(() => window.adding.length === 2);
+    await answer(page, 0);
+    await answer(page, 1, 'reject', 'That was done already.');
+    await gone(page, 'share');
+
+    await minuteTakes(page, 300);
+    await begin(page);
+    await send(page, 'share');
+    await shown(page, 'share', '[data-error=send]');
+    await page.press('Escape');
+    await gone(page, 'share');
+    await answer(page, 2);
+    await wait(100);
+    assert.equal(await page.evaluate(() => !!window.root.share()), false);
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test('a late answer about one folder doesn’t close the preview of another', async (t) => {
+  const page = await start(t);
+  await holdAdds(page);
+  await pickFromRow(page);
+  await minuteTakes(page, 300);
+  await send(page, 'share');
+  await shown(page, 'share', '[data-error=send]');
+  await click(page, 'share', '[data-action=share-back]');
+  await pick(page, 'share', '/work/b');
+  await shown(page, 'share', '[data-count]');
+  await answer(page, 0);
+  await wait(100);
+  assert.equal(await text(page, 'share', '#title'), 'Share a copy of b');
+  assert.deepEqual(page.errors, []);
+});
+
+for (const [name, sent] of [
+  ['are open again', false],
+  ['send the folder once more', true],
+]) {
+  test(`an earlier second try that works after all also ends the steps when they ${name}`, async (t) => {
+    const page = await start(t);
+    await holdAdds(page);
+    await fromInvite(page);
+    await add(page, '/work/a');
+    await minuteTakes(page, 900);
+    await click(page, 'invite', '[data-action=create-guest-link]');
+    await shown(page, 'invite', '[data-state=failed]');
+    await click(page, 'invite', '[data-action=share-folder-again]');
+    await send(page, 'invite');
+    await shown(page, 'invite', '[data-error=send]');
+    await click(page, 'invite', '[data-action=share-back]');
+    await click(page, 'invite', '[data-action=share-folder-again]');
+    await shown(page, 'invite', '[data-count]');
+    if (sent) {
+      await send(page, 'invite');
+      await page.until(() => window.adding.length === 3);
+    }
+    await answer(page, 1);
+    if (sent) await answer(page, 2, 'reject', 'The guest already has this folder.');
+    await page.within(5000, () => !!window.at('invite', '[data-state=started]'));
+    assert.deepEqual(await rows(page), [['/work/a', 'started', null]]);
+    assert.equal((await calls(page, 'add')).length, sent ? 3 : 2);
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test('a preview has no limit: it can be left while it is checked, and shows whenever it comes', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => {
+    window.checks = [];
+    return window.use({
+      preview: () => {
+        const next = window.later();
+        window.checks.push(next);
+        return next.promise;
+      },
+    });
+  });
+  await minuteTakes(page, 50);
+  await pickFromRow(page);
+  await shown(page, 'share', '[data-wait]');
+  const waiting = async () => {
+    await wait(300);
+    assert.equal(
+      await text(page, 'share', '[data-wait]'),
+      'Checking what’s in the folder. This can take a while.'
+    );
+    assert.equal(await page.evaluate(() => !!window.at('share', '[data-error]')), false);
+  };
+  await waiting();
+  await click(page, 'share', '[data-action=share-back]');
+  await pick(page, 'share', '/work/b');
+  await shown(page, 'share', '[data-wait]');
+  await waiting();
+  await page.evaluate(() => {
+    window.checks[1].resolve({ path: '/work/b', refused: 'It took too long. Pick a smaller one.' });
+    return true;
+  });
+  await shown(page, 'share', '[data-error=share]');
+  assert.equal(
+    await text(page, 'share', '[data-error=share]'),
+    'It took too long. Pick a smaller one.'
+  );
+  await click(page, 'share', '[data-action=share-again]');
+  await shown(page, 'share', '[data-wait]');
+  await waiting();
+  await page.evaluate(() => {
+    window.checks[2].resolve(window.preview({ path: '/work/b', files: 2 }));
+    return true;
+  });
+  await shown(page, 'share', '[data-count="2"]');
+  await click(page, 'share', '[data-action=share-back]');
+  await pick(page, 'share', '/work/a');
+  await shown(page, 'share', '[data-wait]');
+  await page.press('Escape');
+  await gone(page, 'share');
+  assert.deepEqual(page.errors, []);
+});
+
+const holdMints = (page) =>
+  page.evaluate(() => {
+    window.minting = [];
+    window.model.guests.mint = (agentId, { label }) => {
+      const next = window.later();
+      window.minting.push({
+        ...next,
+        made: {
+          url: `https://www.example.com/guest/${window.minting.length}`,
+          seat: { id: `late-${window.minting.length}`, label, agentId },
+        },
+      });
+      return next.promise;
+    };
+    window.mint = (index) => {
+      window.minting[index].resolve(window.minting[index].made);
+      return true;
+    };
+    return true;
+  });
+
+const linkShown = (page) =>
+  page.evaluate(() => window.at('invite', '[data-copy=guest-url]')?.value ?? null);
+
+test('a link that isn’t made within a minute can be tried again, and still shows if it comes late', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => window.use());
+  await holdMints(page);
+  await fromInvite(page);
+  await add(page, '/work/a');
+  await minuteTakes(page, 300);
+  await click(page, 'invite', '[data-action=create-guest-link]');
+  await shown(page, 'invite', '[data-error=guest]');
+  assert.equal(await text(page, 'invite', '[data-error=guest]'), silent);
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.all('invite', '[slot=button][disabled], [slot=button][pending]').length +
+        window.all('invite', '#guest-name[field-status=readonly]').length
+    ),
+    0
+  );
+  await click(page, 'invite', '[data-action=choose-folder]');
+  await shown(page, 'invite', '.pick');
+  await page.evaluate(() => window.mint(0));
+  await shown(page, 'invite', '[data-guest-invite=link]');
+  await shown(page, 'invite', '[data-shared]');
+  assert.equal(await linkShown(page), 'https://www.example.com/guest/0');
+  assert.deepEqual(await rows(page), [['/work/a', 'failed', silent]]);
+  assert.deepEqual(await calls(page, 'add'), [], 'nothing is shared without another look');
+  await click(page, 'invite', '[data-action=share-folder-again]');
+  await send(page, 'invite');
+  await shown(page, 'invite', '[data-state=started]');
+  assert.equal((await calls(page, 'add'))[0][1], 'late-0');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a late link waits for the newer one, and never replaces a link that is shown', async (t) => {
+  const page = await start(t);
+  await holdMints(page);
+  await fromInvite(page);
+  await minuteTakes(page, 600);
+  await click(page, 'invite', '[data-action=create-guest-link]');
+  await shown(page, 'invite', '[data-error=guest]');
+  await click(page, 'invite', '[data-action=create-guest-link]');
+  await page.until(() => window.minting.length === 2);
+  await page.evaluate(() => window.mint(0));
+  await wait(100);
+  assert.equal(await linkShown(page), null);
+  await page.evaluate(() => window.mint(1));
+  await shown(page, 'invite', '[data-guest-invite=link]');
+  await wait(100);
+  assert.equal(await linkShown(page), 'https://www.example.com/guest/1');
+  await click(page, 'invite', '[data-action=done-guest]');
+  await gone(page, 'invite');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a late link shows when the newer one fails, without folders of another cone', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => window.use());
+  await holdMints(page);
+  await fromInvite(page);
+  await minuteTakes(page, 600);
+  await click(page, 'invite', '[data-action=create-guest-link]');
+  await shown(page, 'invite', '[data-error=guest]');
+  await page.evaluate(() => {
+    const picker = window.at('invite', '#guest-cone');
+    picker.value = 'cone-harbor';
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  });
+  await add(page, '/work/b');
+  await click(page, 'invite', '[data-action=create-guest-link]');
+  await page.until(() => window.minting.length === 2);
+  await page.evaluate(() => {
+    window.mint(0);
+    window.minting[1].reject(new Error('The hub is gone.'));
+    return true;
+  });
+  await shown(page, 'invite', '[data-guest-invite=link]');
+  assert.equal(await linkShown(page), 'https://www.example.com/guest/0');
+  assert.deepEqual(await rows(page), []);
+  assert.deepEqual(page.errors, []);
+});
+
+test('after a minute without a link the invite can be closed, and a late link opens nothing', async (t) => {
+  const page = await start(t);
+  await holdMints(page);
+  await fromInvite(page);
+  await minuteTakes(page, 300);
+  await click(page, 'invite', '[data-action=create-guest-link]');
+  await shown(page, 'invite', '[data-error=guest]');
+  await page.press('Escape');
+  await gone(page, 'invite');
+  await page.evaluate(() => window.mint(0));
+  await wait(100);
+  assert.equal(await page.evaluate(() => !!window.root.invite()), false);
+  assert.deepEqual(page.errors, []);
+});
+
 test('another cone drops the chosen folders and says so', async (t) => {
   const page = await start(t);
   await page.evaluate(() => window.use());

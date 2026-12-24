@@ -218,6 +218,19 @@ export const shareStyles = [
   `,
 ];
 
+const patience = 60_000;
+
+export const silentLine = 'SLICC didn’t answer. Try again.';
+
+export class Silent extends Error {}
+
+export function answered<T>(going: Promise<T>): Promise<T> {
+  const { promise, resolve, reject } = Promise.withResolvers<T>();
+  const timer = setTimeout(() => reject(new Silent(silentLine)), patience);
+  void going.then(resolve, reject).then(() => clearTimeout(timer));
+  return promise;
+}
+
 export const problemFact = (content: unknown, key: string): TemplateResult =>
   html`<p class="fact" data-tone="negative" role="alert" data-error=${key}><swc-icon-alert-diamond size="s" aria-hidden="true"></swc-icon-alert-diamond><span>${content}</span></p>`;
 
@@ -259,6 +272,7 @@ export class ShareSteps implements ReactiveController {
   #asked = 0;
   #locked = false;
   #turnedOff = false;
+  #worked: string | null = null;
   #arming = new Arming(() => this.arming);
 
   constructor(host: ReactiveControllerHost & LitElement) {
@@ -328,6 +342,30 @@ export class ShareSteps implements ReactiveController {
     );
   }
 
+  stop(): void {
+    this.#close(false);
+  }
+
+  arrived(picked: string): void {
+    if (this.picked !== picked) return;
+    if (this.sending) this.#worked = picked;
+    else this.#close(true);
+  }
+
+  #answered(options: StepsOptions, picked: string, going: Promise<void>): void {
+    const here = () => this.#options === options && this.picked === picked;
+    void going.then(
+      () => {
+        if (here()) this.arrived(picked);
+      },
+      (error) => {
+        if (!here() || this.sending || !this.refused) return;
+        this.refused = failure(error);
+        this.#host.requestUpdate();
+      }
+    );
+  }
+
   back(): void {
     if (this.sending) return;
     if (this.picked === null || this.#options?.start !== undefined) this.#close(false);
@@ -390,7 +428,8 @@ export class ShareSteps implements ReactiveController {
   }
 
   async send(): Promise<void> {
-    const { view, picked } = this;
+    const { view } = this;
+    const picked = this.picked as string;
     const options = this.#options;
     if (!options || !this.#ready(view) || this.sending || !sharePort(options.model)) return;
     const secrets = view.left.flatMap(({ handle }) =>
@@ -400,18 +439,16 @@ export class ShareSteps implements ReactiveController {
     this.sending = true;
     this.refused = '';
     this.#turnedOff = false;
+    this.#worked = null;
     this.#host.requestUpdate();
+    const going = options.send({ picked, path, files, bytes, pick: { preview, secrets } });
     try {
-      await options.send({
-        picked: picked as string,
-        path,
-        files,
-        bytes,
-        pick: { preview, secrets },
-      });
+      await answered(going);
       if (this.#options === options) this.#close(true);
     } catch (error) {
       if (this.#options !== options) return;
+      if (this.#worked === picked) return this.#close(true);
+      if (error instanceof Silent) this.#answered(options, picked, going);
       this.sending = false;
       this.refused = failure(error);
       this.#turnedOff = secrets.length > 0;
