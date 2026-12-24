@@ -54,6 +54,11 @@ export {
   guestsPolicy,
   guestsRefused,
   guestsUnavailable,
+  guestsWorkHeld,
+  guestsWorkNote,
+  guestsWorkOff,
+  guestsWorkStopped,
+  guestWorkChat,
 } from './dummy/guests.ts';
 export type { ImportScenario } from './dummy/import.ts';
 export {

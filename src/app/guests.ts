@@ -8,6 +8,7 @@ import '@spectrum-web-components/field-label/sp-field-label.js';
 import '@spectrum-web-components/help-text/sp-help-text.js';
 import '@spectrum-web-components/menu/sp-menu-item.js';
 import '@spectrum-web-components/picker/sp-picker.js';
+import '@spectrum-web-components/switch/sp-switch.js';
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
 import type {
@@ -33,6 +34,14 @@ import {
   silentLine,
 } from './guest-share.ts';
 import { type Chosen, chosenLine, sharePort, takenBy } from './guest-share-view.ts';
+import {
+  describe,
+  type OfferView,
+  offerText,
+  toolsLabel,
+  workLabel,
+  workOffer,
+} from './guest-work.ts';
 import { said, shownLabel } from './hidden-text.ts';
 
 const hour = 3_600_000;
@@ -167,6 +176,7 @@ export class SliccGuestInvite extends LitElement {
     expiry: { state: true },
     messages: { state: true },
     tools: { state: true },
+    work: { state: true },
     pending: { state: true },
     error: { state: true },
     problem: { state: true },
@@ -182,6 +192,7 @@ export class SliccGuestInvite extends LitElement {
   declare expiry: string;
   declare messages: GuestGate;
   declare tools: GuestGate;
+  declare work: boolean;
   declare pending: boolean;
   declare error: string;
   declare problem: string;
@@ -200,7 +211,8 @@ export class SliccGuestInvite extends LitElement {
   #seat: GuestSeat | null = null;
   #attempt: Promise<GuestSeat | null> | null = null;
   #trying: Chosen | null = null;
-  #off: (() => void) | null = null;
+  #off: Array<() => void> = [];
+  #offer: OfferView | null = null;
 
   constructor() {
     super();
@@ -209,6 +221,7 @@ export class SliccGuestInvite extends LitElement {
     this.expiry = '7d';
     this.messages = 'user';
     this.tools = 'user';
+    this.work = true;
     this.pending = false;
     this.error = '';
     this.problem = '';
@@ -241,6 +254,12 @@ export class SliccGuestInvite extends LitElement {
         display: grid;
         gap: var(--swc-spacing-75);
         min-width: 0;
+      }
+      .own sp-switch {
+        justify-self: start;
+      }
+      .own sp-help-text {
+        overflow-wrap: anywhere;
       }
       .fields sp-field-label,
       .fields swc-text-field,
@@ -333,14 +352,18 @@ export class SliccGuestInvite extends LitElement {
   }
 
   protected firstUpdated(): void {
-    this.#off = this.model?.guestFolders?.on('folders', () => this.requestUpdate()) ?? null;
+    const update = () => this.requestUpdate();
+    this.#off = [
+      this.model?.guestFolders?.on('folders', update),
+      this.port?.on('seats', update),
+    ].filter((off) => off !== undefined);
     this.#dialog.showModal();
     this.#focus('#guest-name');
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
-    this.#off?.();
+    for (const off of this.#off) off();
     this.url = '';
     this.#result.resolve(this.#seat);
   }
@@ -488,6 +511,16 @@ export class SliccGuestInvite extends LitElement {
 
   protected willUpdate(): void {
     this.#settle();
+    this.#offer = workOffer(this.port);
+  }
+
+  protected updated(): void {
+    const choice = this.renderRoot.querySelector<LitElement>('[data-action=guest-work]');
+    if (choice) describe(choice, this.renderRoot.querySelector('#guest-work-text'));
+  }
+
+  get #free(): boolean {
+    return this.work && this.#offer?.state === 'offered';
   }
 
   #input(event: Event): void {
@@ -518,6 +551,7 @@ export class SliccGuestInvite extends LitElement {
       label,
       expiresAt: Date.now() + ms,
       gates: { messages: this.messages, tools: this.tools },
+      ...(this.#free && workOffer(this.port)?.state === 'offered' ? { work: 'free' } : {}),
     });
     const seat = await this.#attempt;
     if (seat) await this.#share(seat);
@@ -602,6 +636,19 @@ export class SliccGuestInvite extends LitElement {
     </div>`;
   }
 
+  #own(): TemplateResult | typeof nothing {
+    const offer = this.#offer;
+    if (!offer) return nothing;
+    return html`<div class="field own" data-work=${offer.state}>
+      <sp-switch size="m" data-action="guest-work" .checked=${live(this.#free)} ?disabled=${this.pending || offer.state === 'off'} @change=${(
+        event: Event
+      ) => {
+        this.work = (event.target as HTMLInputElement).checked;
+      }}>${workLabel}</sp-switch>
+      <sp-help-text id="guest-work-text" size="m" aria-live="polite">${said(offerText(offer, this.#free))}</sp-help-text>
+    </div>`;
+  }
+
   #folders(): TemplateResult | typeof nothing {
     if (!sharePort(this.model)) return nothing;
     return html`<div class="field" data-folders=${this.chosen.length}>
@@ -666,7 +713,8 @@ export class SliccGuestInvite extends LitElement {
           </sp-picker>
         </div>
         ${this.#gate('messages', 'Their messages', this.messages)}
-        ${this.#gate('tools', 'Their tool calls', this.tools)}
+        ${this.#gate('tools', toolsLabel(this.#free), this.tools)}
+        ${this.#own()}
         ${this.#folders()}
       </div>
       ${this.#fromInvite ? html`<p id="from-invite" class="from-invite" aria-live="polite" aria-atomic="true" data-from-invite>They see everything from now on, including what your commands print. ${labelText(cone.name)} still knows what came before, so they can ask about it. To keep that apart, start a new conversation first.</p>` : nothing}
