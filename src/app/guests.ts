@@ -22,7 +22,16 @@ import { controlStyles, labelText } from './command-display.ts';
 import { dialogStyles, focused, focusField, themeOf } from './confirm.ts';
 import { failure } from './files.ts';
 import { baseOf, name } from './guest-files-view.ts';
-import { adds, busy, problemFact, ShareSteps, shareStyles } from './guest-share.ts';
+import {
+  adds,
+  answered,
+  busy,
+  problemFact,
+  ShareSteps,
+  Silent,
+  shareStyles,
+  silentLine,
+} from './guest-share.ts';
 import { type Chosen, chosenLine, sharePort, takenBy } from './guest-share-view.ts';
 import { said, shownLabel } from './hidden-text.ts';
 
@@ -143,19 +152,6 @@ export interface Shared {
   folder: Chosen;
   state: 'waiting' | 'sending' | 'started' | 'failed';
   why: string;
-}
-
-const patience = 60_000;
-
-export const silentLine = 'SLICC didn’t answer. Try again.';
-
-class Silent extends Error {}
-
-function answered<T>(going: Promise<T>): Promise<T> {
-  const { promise, resolve, reject } = Promise.withResolvers<T>();
-  const timer = setTimeout(() => reject(new Silent(silentLine)), patience);
-  void going.then(resolve, reject).then(() => clearTimeout(timer));
-  return promise;
 }
 
 type Minted = Awaited<ReturnType<GuestPort['mint']>>;
@@ -409,12 +405,13 @@ export class SliccGuestInvite extends LitElement {
     this.shared = this.shared.map((one) => (one.folder === folder ? { ...one, ...change } : one));
   }
 
-  #failed(folder: Chosen): boolean {
-    return this.shared.some((one) => one.folder === folder && one.state === 'failed');
+  #refused(folder: Chosen, error: unknown): void {
+    if (this.shared.some((one) => one.folder === folder && one.state === 'failed'))
+      this.#mark(folder, { why: failure(error) });
   }
 
-  async #add(seat: GuestSeat, row: Chosen, folder: Chosen = row): Promise<void> {
-    const started = () => this.#mark(row, { folder, state: 'started', why: '' });
+  async #add(seat: GuestSeat, folder: Chosen): Promise<void> {
+    const started = () => this.#mark(folder, { state: 'started', why: '' });
     const going = adds(this.model as SliccModel, seat.id, folder.pick);
     try {
       await answered(going);
@@ -424,10 +421,10 @@ export class SliccGuestInvite extends LitElement {
         void going.then(
           () => {
             started();
-            if (this.#trying === row && !this.steps.sending) this.steps.stop();
+            if (this.#trying === folder) this.steps.arrived(folder.picked);
           },
           (late) => {
-            if (this.#failed(row)) this.#mark(row, { why: failure(late) });
+            this.#refused(folder, late);
           }
         );
       throw error;
@@ -469,10 +466,12 @@ export class SliccGuestInvite extends LitElement {
       start: folder.picked,
       send: async (next) => {
         try {
-          await this.#add(seat, folder, next);
+          await adds(model, seat.id, next.pick);
         } catch (error) {
-          if (this.#failed(folder)) throw error;
+          this.#refused(folder, error);
+          throw error;
         }
+        this.#mark(folder, { folder: next, state: 'started', why: '' });
       },
       closed: () => {
         this.#trying = null;
