@@ -430,7 +430,7 @@ export function step(
   const verdict = verdicts[call.status];
   const cluster = `status:${context.anchor ?? call.id}`;
   const ask = call.status === 'running' || (runs?.has(cluster) ?? false);
-  const label = html`<slicc-step-label .callId=${call.id} .fallback=${headline(call)} .agent=${context.agentId ?? ''} .model=${context.model} .ask=${ask}></slicc-step-label>${verdict ? ` · ${verdict}` : ''}`;
+  const label = html`<slicc-step-label .callId=${call.id} .fallback=${headline(call)} .agent=${context.agentId ?? ''} .model=${context.model} .ask=${ask}></slicc-step-label>${verdict ? ` · ${verdict}` : ''}${call.unasked === true ? html` · <span data-unasked>${unaskedLine([call])}</span>` : ''}`;
   const open = described(call, owner) && (runs?.has(call.id) ?? false);
   const toggle = described(call, owner)
     ? html`<button type="button" class="run-toggle" aria-expanded=${open ? 'true' : 'false'} aria-controls=${`detail-${call.id}`} @click=${() => runs?.toggle(call.id)}>${label}</button>`
@@ -473,16 +473,28 @@ function settled(calls: readonly ToolCall[]): string {
   return calls.length > 1 ? toolSummary(calls) : headline(calls[0] as ToolCall);
 }
 
+export function unaskedLine(calls: readonly ToolCall[]): string {
+  const count = calls.filter((call) => call.unasked === true).length;
+  if (!count) return '';
+  return count === calls.length
+    ? 'Ran without asking'
+    : `${count} of ${calls.length} ran without asking`;
+}
+
 function tally(calls: readonly ToolCall[]): string {
   const count = (status: ToolStatus) => calls.filter((call) => call.status === status).length;
   const [failed, cancelled] = [count('error'), count('cancelled')];
-  return [failed ? `${failed} failed` : '', cancelled ? `${cancelled} cancelled` : '']
+  const verdict = [failed ? `${failed} failed` : '', cancelled ? `${cancelled} cancelled` : '']
     .filter(Boolean)
     .join(', ');
+  return [verdict, unaskedLine(calls)].filter(Boolean).join(' · ');
 }
 
 function caption(state: Phase, calls: readonly ToolCall[]): string {
-  if (state === 'stopped') return '';
+  if (state === 'stopped') {
+    const unasked = unaskedLine(calls);
+    return unasked && `${unasked} · You stopped the response`;
+  }
   if (state === 'complete') return settled(calls);
   const current = calls.findLast((call) => call.status === 'running') ?? calls.at(-1);
   return current ? headline(current) : 'Generating response';

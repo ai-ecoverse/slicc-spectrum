@@ -51,6 +51,7 @@ import { ago } from './freezer.ts';
 import { changesIn } from './guest-files-view.ts';
 import { shareFolder } from './guest-share.ts';
 import { copies, copiesOf, sharePort } from './guest-share-view.ts';
+import { GuestWorkSwitches, guestWorkStyles, type OfferView, workOffer } from './guest-work.ts';
 import { guestCones, guestExpiry, invite, pendingLabel } from './guests.ts';
 import { qrCode } from './qr.ts';
 import { command, copyText, reach, reachStyles } from './reach.ts';
@@ -529,6 +530,7 @@ export class SliccNetwork extends ModelElement {
   #settle: ResizeObserver | null = null;
   #leaderId = '';
   #guestId = '';
+  #work = new GuestWorkSwitches(this);
 
   constructor() {
     super();
@@ -923,6 +925,7 @@ export class SliccNetwork extends ModelElement {
         }
       }
     `,
+    guestWorkStyles,
   ];
 
   protected subscribe(model: SliccModel): Array<() => void> {
@@ -933,6 +936,7 @@ export class SliccNetwork extends ModelElement {
     this.leaderError = '';
     this.guestError = '';
     this.guestsOff = null;
+    this.#work.reset();
     this.pairError = '';
     this.pairBusy = '';
     this.#pairState = undefined;
@@ -942,7 +946,10 @@ export class SliccNetwork extends ModelElement {
       ...(model.network ? [model.network.on('network', update)] : []),
       ...(model.guests
         ? [
-            model.guests.on('seats', update),
+            model.guests.on('seats', (seats) => {
+              this.#work.seen(seats);
+              update();
+            }),
             model.agent.on('agents', update),
             model.guests.on('unavailable', (text) => {
               this.guestsOff = text;
@@ -1720,7 +1727,7 @@ export class SliccNetwork extends ModelElement {
     );
   }
 
-  #seat(port: GuestPort, seat: GuestSeat, now: number): TemplateResult {
+  #seat(port: GuestPort, offer: OfferView | null, seat: GuestSeat, now: number): TemplateResult {
     const action = `guest:${seat.id}`;
     const cone = (this.model as SliccModel).agent.list().find((item) => item.id === seat.agentId);
     return html`<li class="device guest" data-seat=${seat.id} data-connected=${seat.connected ? 'true' : 'false'}>
@@ -1739,6 +1746,7 @@ export class SliccNetwork extends ModelElement {
           ? html`<div class="error" role="alert" data-error="guest"><swc-icon-alert-triangle size="s" aria-hidden="true"></swc-icon-alert-triangle><span>${this.guestError}</span></div>`
           : nothing
       }
+      ${this.#work.render(port, offer, seat)}
     </li>`;
   }
 
@@ -1746,6 +1754,7 @@ export class SliccNetwork extends ModelElement {
     const port = this.model?.guests;
     if (!port) return nothing;
     const seats = port.list();
+    const offer = workOffer(port);
     const off = port.unavailable ? port.unavailable() : this.guestsOff;
     const cones = guestCones((this.model as SliccModel).agent.list()).length > 0;
     const now = Date.now();
@@ -1760,7 +1769,7 @@ export class SliccNetwork extends ModelElement {
       </div>
       ${
         seats.length
-          ? html`<ul aria-labelledby="guests">${seats.map((seat) => this.#seat(port, seat, now))}</ul>`
+          ? html`<ul aria-labelledby="guests">${seats.map((seat) => this.#seat(port, offer, seat, now))}</ul>`
           : html`<p class="muted" data-guests-empty>No guests yet.</p>`
       }
     </section>`;

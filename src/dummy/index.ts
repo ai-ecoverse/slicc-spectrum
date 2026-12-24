@@ -11,7 +11,7 @@ import { DummyFiles, type MountScenario } from './files.ts';
 import * as fixtures from './fixtures.ts';
 import { DummyFollow, type FollowScenario } from './follow.ts';
 import { DummyGuestFiles, type GuestFilesScenario } from './guest-files.ts';
-import { DummyGuests, type GuestsScenario } from './guests.ts';
+import { DummyGuests, type GuestsScenario, guestWorkChat } from './guests.ts';
 import { DummyImport, type ImportScenario } from './import.ts';
 import { DummyLive, DummySwitches, type LiveScenario } from './live.ts';
 import { DummyMemory, type MemoryStyle } from './memory.ts';
@@ -160,6 +160,17 @@ function signInChat(
           }
         : message
     ),
+  };
+}
+
+function guestChat(
+  conversations: Record<string, Message[]>,
+  guests: GuestsScenario | 'off'
+): Record<string, Message[]> {
+  if (!guests.startsWith('work')) return conversations;
+  return {
+    ...conversations,
+    'cone-sliccy': [...conversations['cone-sliccy'], ...guestWorkChat()],
   };
 }
 
@@ -313,7 +324,7 @@ export function createDummyModel({
     history: browserHistory(scenario),
     controlled: scenario === 'driving' ? ['tab-preview', 'tab-pull'] : [],
   });
-  const chats = signInChat(fixtures.conversations, login);
+  const chats = guestChat(signInChat(fixtures.conversations, login), guests);
   const agent = new DummyAgent(
     fixtures.agents,
     asks === 'long' ? { ...chats, 'cone-kitchen': [...chats['cone-kitchen'], longAsk()] } : chats,

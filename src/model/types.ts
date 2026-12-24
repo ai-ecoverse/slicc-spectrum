@@ -50,6 +50,7 @@ export interface ToolCall {
   notes?: ToolNote[];
   exit?: ToolExit;
   programs?: ToolProgram[];
+  unasked?: true;
 }
 
 export type AttachmentKind = 'image' | 'text' | 'file' | 'secret';
@@ -2038,6 +2039,11 @@ export interface GuestGateChoices {
   tools: readonly GuestGate[];
 }
 
+export type GuestWork =
+  | { state: 'free'; note?: string }
+  | { state: 'asks' }
+  | { state: 'held'; why: string; again: boolean };
+
 export interface GuestSeat {
   id: string;
   label: string;
@@ -2047,6 +2053,7 @@ export interface GuestSeat {
   gates: GuestGates;
   connected: boolean;
   pending: number;
+  work?: GuestWork;
 }
 
 export interface Seat {
@@ -2061,6 +2068,7 @@ export interface GuestDraft {
   label: string;
   expiresAt: number | null;
   gates: GuestGates;
+  work?: 'free';
 }
 
 export interface GuestEvents {
@@ -2075,6 +2083,8 @@ export interface GuestPort extends Subscribable<GuestEvents> {
   unavailable?(): string | null;
   gates?(): GuestGateChoices;
   fromInvite?(): boolean;
+  work?(): { state: 'offered'; note?: string } | { state: 'off'; why: string };
+  setWork?(id: string, work: 'free' | 'asks'): Promise<void>;
 }
 
 export type GuestFolderState = 'copying' | 'updating' | 'ready' | 'failed' | 'kept';
