@@ -1,8 +1,12 @@
+import '@adobe/spectrum-wc/components/action-button/swc-action-button.js';
 import '@adobe/spectrum-wc/components/badge/swc-badge.js';
 import '@adobe/spectrum-wc/components/button/swc-button.js';
 import '@adobe/spectrum-wc/components/progress-bar/swc-progress-bar.js';
 import '@adobe/spectrum-wc/components/status-light/swc-status-light.js';
+import '@adobe/spectrum-wc/components/tooltip/swc-tooltip.js';
 import '@adobe/spectrum-wc-icons/swc-icon-alert-triangle.js';
+import '@adobe/spectrum-wc-icons/swc-icon-delete.js';
+import '@adobe/spectrum-wc-icons/swc-icon-refresh.js';
 import link from '@adobe/spectrum-wc/link.css';
 import { css, html, nothing, type PropertyValues, type TemplateResult, unsafeCSS } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
@@ -260,6 +264,15 @@ export function withheldText(reason: string, prefix = 'Not offered'): string {
 const unreachable = (items: readonly PackageItem[]): boolean =>
   items.some((item) => item.registry === 'unreachable');
 
+const logging: ReadonlySet<UpdateAction | PackageAction> = new Set([
+  'update-now',
+  'install-beta',
+  'back-to-certified',
+  'install',
+  'update',
+  'retry',
+]);
+
 const packageRunning: ReadonlySet<PackageState> = new Set(['installing', 'updating', 'removing']);
 
 const list = (names: readonly string[]) =>
@@ -427,6 +440,8 @@ const secure = (url: string) => /^https:\/\//i.test(url);
 const installed = (releases: readonly UpdateRelease[] | undefined, version: string) =>
   releases?.find((release) => newer(release.version, version) === 0 && secure(release.url));
 
+type Tooltip = HTMLElement & { triggerElement: HTMLElement | null };
+type Light = readonly [string, string];
 type Failures = ReadonlyMap<string, string>;
 type Snapshot = ReadonlyMap<string, { state: string; error: string | null }>;
 
@@ -498,17 +513,21 @@ export class SliccUpdates extends ModelElement {
     problems: { state: true },
     refreshing: { state: true },
     still: { state: true },
+    updating: { state: true },
   };
   #logs = new ViewSet(this, 'updates');
   #reached = new Map<string, { value: number; label: string }>();
   #held = new Map<string, readonly string[]>();
+  #settled = new Map<string, Light | null>();
   #retryHeld = false;
+  #allHeld = false;
   declare pending: ReadonlyMap<string, UpdateAction>;
   declare failures: Failures;
   declare busy: ReadonlyMap<string, PackageAction>;
   declare problems: Failures;
   declare refreshing: boolean;
   declare still: boolean;
+  declare updating: boolean;
 
   constructor() {
     super();
@@ -530,14 +549,25 @@ export class SliccUpdates extends ModelElement {
     markdownCss,
     css`
       :host {
-        display: block;
+        display: flex;
+        flex-direction: column;
         height: 100%;
-        overflow: auto;
+        overflow: hidden;
         container-type: inline-size;
         background: var(--swc-background-layer-2-color);
         color: var(--swc-neutral-content-color-default);
         font-size: var(--swc-font-size-100);
         line-height: var(--swc-line-height-100);
+      }
+      .scroll {
+        flex: 1;
+        min-block-size: 0;
+        overflow: auto;
+      }
+      .all {
+        display: flex;
+        border-block-start: var(--swc-border-width-100) solid var(--swc-gray-200);
+        padding: var(--swc-spacing-75) var(--swc-spacing-100);
       }
       .page {
         max-width: 800px;
@@ -600,23 +630,34 @@ export class SliccUpdates extends ModelElement {
         grid-template-columns: minmax(0, 1fr);
         gap: var(--swc-spacing-75);
       }
-      .head,
-      .name {
+      .head {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: var(--swc-spacing-200);
+        gap: var(--swc-spacing-75) var(--swc-spacing-200);
         min-width: 0;
         min-block-size: var(--swc-component-height-75);
       }
-      .head > .title {
-        flex-wrap: nowrap;
+      .name {
+        flex: 1 1 var(--swc-spacing-800);
+        display: flex;
+        align-items: center;
+        gap: var(--swc-spacing-100);
         min-width: 0;
       }
-      .head swc-badge,
-      .head > swc-status-light,
-      .name > swc-status-light {
+      .name > swc-badge {
         flex: none;
-        align-self: center;
+      }
+      .buttons {
+        display: flex;
+        flex: none;
+        align-items: center;
+        block-size: var(--swc-component-height-75);
+        gap: var(--swc-spacing-100);
+        margin-inline-start: auto;
+      }
+      .buttons > span {
+        display: inline-flex;
       }
       h3 {
         margin: 0;
@@ -629,13 +670,6 @@ export class SliccUpdates extends ModelElement {
         line-height: var(--swc-heading-line-height);
         color: var(--swc-heading-color);
       }
-      .actions {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: var(--swc-spacing-100);
-        margin-block-start: var(--swc-spacing-100);
-      }
       .line {
         display: flex;
         flex-wrap: wrap;
@@ -647,23 +681,30 @@ export class SliccUpdates extends ModelElement {
       }
       .line[data-running] {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        column-gap: 0;
+        grid-template-columns: auto minmax(0, 1fr);
       }
       .line[data-running] > * {
         grid-row: 1;
+      }
+      .line > swc-status-light,
+      .rest > swc-status-light {
+        flex: none;
+        white-space: nowrap;
+      }
+      .line[data-running] > swc-status-light {
+        grid-column: 1;
+        align-self: start;
+        min-inline-size: var(--swc-spacing-900);
       }
       .line[data-running] > .rest {
         grid-column: 1 / -1;
         visibility: hidden;
       }
-      .line[data-running] > .log {
-        grid-column: 2;
-        align-self: start;
-        block-size: 1lh;
-        margin-inline-start: var(--swc-spacing-300);
-      }
       .rest {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        column-gap: var(--swc-spacing-200);
         min-width: 0;
       }
       .meta {
@@ -679,7 +720,7 @@ export class SliccUpdates extends ModelElement {
         margin-inline: var(--swc-spacing-100);
       }
       .running {
-        grid-column: 1;
+        grid-column: 2;
         display: flex;
         align-items: center;
         align-self: start;
@@ -689,7 +730,7 @@ export class SliccUpdates extends ModelElement {
       .running > swc-progress-bar {
         flex: 1;
       }
-      .log {
+      .toggle {
         display: inline-flex;
         flex: none;
         align-items: center;
@@ -703,28 +744,47 @@ export class SliccUpdates extends ModelElement {
         font: inherit;
         cursor: pointer;
       }
-      .log:hover {
+      .toggle:hover {
         color: var(--swc-neutral-subdued-content-color-hover);
       }
-      .log:focus-visible {
+      .toggle:focus-visible {
         outline: var(--swc-focus-indicator-thickness) solid var(--swc-focus-indicator-color);
         outline-offset: var(--swc-focus-ring-gap);
       }
-      .log > .chevron {
+      .toggle > .chevron {
         flex: none;
         color: inherit;
         transition: transform var(--swc-animation-duration-100);
       }
-      .log[aria-expanded='true'] > .chevron {
+      .toggle[aria-expanded='true'] > .chevron {
         transform: rotate(90deg);
       }
-      :host(:dir(rtl)) .log[aria-expanded='false'] > .chevron {
+      :host(:dir(rtl)) .toggle[aria-expanded='false'] > .chevron {
         transform: scaleX(-1);
       }
       @media (prefers-reduced-motion: reduce) {
-        .log > .chevron {
+        .toggle > .chevron {
           transition: none;
         }
+      }
+      .toggle[data-reserved] {
+        visibility: hidden;
+      }
+      .split {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: end;
+        gap: var(--swc-spacing-75) var(--swc-spacing-200);
+      }
+      .toggles {
+        grid-column: 2;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: end;
+        gap: 0 var(--swc-spacing-200);
+        font-size: var(--swc-font-size-75);
+        line-height: var(--swc-line-height-200);
       }
       .npm {
         margin: 0;
@@ -768,22 +828,11 @@ export class SliccUpdates extends ModelElement {
       }
       .rows > li {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        grid-template-areas: 'name buttons';
-        align-items: center;
-        gap: var(--swc-spacing-75) var(--swc-spacing-300);
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--swc-spacing-75);
       }
-      .rows > li > :not(.name, .buttons) {
-        grid-column: 1 / -1;
+      .rows > li > p {
         margin: 0;
-      }
-      .name {
-        grid-area: name;
-      }
-      .buttons {
-        grid-area: buttons;
-        display: flex;
-        gap: var(--swc-spacing-100);
       }
       .description {
         overflow: hidden;
@@ -844,7 +893,7 @@ export class SliccUpdates extends ModelElement {
         display: flex;
         flex-wrap: wrap;
         gap: var(--swc-spacing-75);
-        margin-block-start: var(--swc-spacing-75);
+        margin: 0;
       }
       code {
         padding: 0 var(--swc-spacing-75);
@@ -867,6 +916,9 @@ export class SliccUpdates extends ModelElement {
       }
       .swc-Link {
         font-size: inherit;
+      }
+      .releases[hidden] {
+        display: none;
       }
       .title .swc-Link {
         font-weight: inherit;
@@ -927,6 +979,12 @@ export class SliccUpdates extends ModelElement {
         .page {
           padding: var(--swc-spacing-300);
         }
+        .split[data-stacked] {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .split[data-stacked] > .toggles {
+          grid-column: 1;
+        }
       }
     `,
   ];
@@ -938,7 +996,9 @@ export class SliccUpdates extends ModelElement {
     this.problems = new Map();
     this.refreshing = false;
     this.still = false;
+    this.updating = false;
     this.#reached.clear();
+    this.#settled.clear();
     this.#held.clear();
     const port = model.updates;
     if (!port) return [];
@@ -967,7 +1027,7 @@ export class SliccUpdates extends ModelElement {
   }
 
   focus(): void {
-    this.focusOn('swc-button, summary', '.page');
+    this.focusOn('swc-button, .toggle:not([data-reserved])', '.page');
   }
 
   async act(id: string, action: UpdateAction): Promise<void> {
@@ -1013,9 +1073,34 @@ export class SliccUpdates extends ModelElement {
         const row = [...this.renderRoot.querySelectorAll<HTMLElement>('li[data-id]')].find(
           (candidate) => candidate.dataset.id === id
         );
-        if (lost) row?.querySelector<HTMLElement>('swc-button')?.focus();
+        if (lost) row?.querySelector<HTMLElement>('.buttons [data-action]')?.focus();
       }
     }
+  }
+
+  #updatable(): readonly { label: string; run: () => Promise<void> }[] {
+    const port = this.model?.updates;
+    if (!port) return [];
+    const items = port
+      .list()
+      .filter((item) => item.actions.includes('update-now'))
+      .map((item) => ({ label: item.label, run: () => this.act(item.id, 'update-now') }));
+    const packages = port.actPackage ? (port.packages?.() ?? []) : [];
+    return [
+      ...items,
+      ...packages
+        .map(placed)
+        .filter((item) => item.actions.includes('update'))
+        .map((item) => ({ label: item.label, run: () => this.actPackage(item.id, 'update') })),
+    ];
+  }
+
+  async updateAll(): Promise<void> {
+    const port = this.model?.updates;
+    if (this.updating) return;
+    this.updating = true;
+    await Promise.all(this.#updatable().map(({ run }) => run()));
+    if (this.model?.updates === port) this.updating = false;
   }
 
   async refreshPackages(): Promise<void> {
@@ -1038,16 +1123,21 @@ export class SliccUpdates extends ModelElement {
     super.willUpdate(changed);
     const active = this.shadowRoot?.activeElement as HTMLElement | null | undefined;
     this.#retryHeld = active?.dataset.action === 'retry-registry';
+    this.#allHeld = active?.dataset.action === 'update-all';
   }
 
   protected updated(changed: PropertyValues): void {
     super.updated(changed);
     if (this.#retryHeld && !this.renderRoot.querySelector('[data-action="retry-registry"]'))
       this.renderRoot.querySelector<HTMLElement>('#packages')?.focus();
+    if (this.#allHeld && !this.renderRoot.querySelector('[data-action="update-all"]'))
+      this.renderRoot.querySelector<HTMLElement>('.page')?.focus();
+    for (const tip of this.renderRoot.querySelectorAll<Tooltip>('swc-tooltip'))
+      tip.triggerElement = tip.previousElementSibling as HTMLElement;
     for (const row of this.renderRoot.querySelectorAll<HTMLElement>('li[data-id]')) {
       const description = row.querySelector('.description');
       for (const button of row.querySelectorAll<HTMLElement & { updateComplete: Promise<unknown> }>(
-        '.buttons swc-button'
+        '.buttons [data-action]'
       ))
         void button.updateComplete.then(() => {
           const inner = button.shadowRoot?.querySelector('button') as
@@ -1128,10 +1218,10 @@ export class SliccUpdates extends ModelElement {
     );
     const shown = this.#hold(`item:${item.id}`, pressed, offered);
     if (!shown.length) return nothing;
-    return html`<div class="actions">${shown.map(
+    return html`<div class="buttons">${shown.map(
       (action) =>
         html`<swc-button
-          size="m"
+          size="s"
           variant="secondary"
           data-action=${action}
           accessible-label=${`${actions[action]}: ${item.label}`}
@@ -1154,20 +1244,55 @@ export class SliccUpdates extends ModelElement {
 
   #line(
     key: string,
+    light: Light | null,
     meta: TemplateResult | typeof nothing,
     bar: TemplateResult | typeof nothing,
-    log: string | undefined
+    queued: boolean
   ): TemplateResult | typeof nothing {
-    const running = bar !== nothing;
-    if (!running && !log && meta === nothing) return nothing;
-    const open = this.#logs.has(key);
-    const toggle = log
-      ? html`<button type="button" class="log" data-action="log" aria-expanded=${open ? 'true' : 'false'} aria-controls=${open ? `log:${key}` : nothing} @click=${() => this.#logs.toggle(key)}>${smallChevron}Install log</button>`
-      : nothing;
+    const running = bar !== nothing || (queued && this.#settled.has(key));
+    if (!running) this.#settled.set(key, light);
+    if (!running && !light && meta === nothing) return nothing;
     return html`<div class="line" ?data-running=${running}>
-      <div class="rest">${meta}</div>
-      ${running ? html`<div class="running">${bar}</div>` : nothing}
-      ${toggle}
+      ${this.#status(light)}
+      ${
+        running
+          ? html`<div class="running">${bar}</div>
+            <div class="rest">${this.#status(this.#settled.get(key) ?? null)}${meta}</div>`
+          : meta
+      }
+    </div>`;
+  }
+
+  #status(light: Light | null): TemplateResult | typeof nothing {
+    return light
+      ? html`<swc-status-light size="s" variant=${light[0]}>${light[1]}</swc-status-light>`
+      : nothing;
+  }
+
+  #toggle(key: string, action: string, label: string, controls: string): TemplateResult {
+    const open = this.#logs.has(key);
+    return html`<button type="button" class="toggle" data-action=${action} aria-expanded=${open ? 'true' : 'false'} aria-controls=${open ? controls : nothing} @click=${() => this.#logs.toggle(key)}>${smallChevron}${label}</button>`;
+  }
+
+  #toggles(
+    key: string,
+    link: TemplateResult | typeof nothing,
+    entries: readonly Notes[],
+    log: string | undefined,
+    reserve: boolean
+  ): TemplateResult | typeof nothing {
+    if (link === nothing && !entries.length && !log && !reserve) return nothing;
+    const notes = `releases:${key}`;
+    return html`<div class="toggles">
+      ${
+        log
+          ? this.#toggle(key, 'log', 'Install log', `log:${key}`)
+          : reserve
+            ? html`<span class="toggle" data-reserved aria-hidden="true">${smallChevron}Install log</span>`
+            : nothing
+      }
+      ${link}
+      ${entries.length ? this.#toggle(notes, 'whats-new', 'What’s new', notes) : nothing}
     </div>`;
   }
 
@@ -1204,16 +1329,13 @@ export class SliccUpdates extends ModelElement {
   ): TemplateResult | typeof nothing {
     if (!entries.length) return nothing;
     const [newest, ...older] = entries;
-    return html`<details data-releases ?open=${this.#logs.has(key)} @toggle=${this.#logs.details(key)}>
-      <summary data-action="whats-new">${chevron}What’s new</summary>
-      <div class="releases">
-        <div class="release" data-version=${newest.release.version} data-newest>
-          <p class="title" role="heading" aria-level=${level}>${this.#title(newest, label)}</p>
-          ${this.#notes(newest, label, level)}
-        </div>
-        ${older.length ? html`<div class="older-releases">${older.map((entry) => this.#older(key, entry, label, level))}</div>` : nothing}
+    return html`<div class="releases" role="region" aria-label=${`${label}: what’s new`} id=${key} data-releases ?hidden=${!this.#logs.has(key)}>
+      <div class="release" data-version=${newest.release.version} data-newest>
+        <p class="title" role="heading" aria-level=${level}>${this.#title(newest, label)}</p>
+        ${this.#notes(newest, label, level)}
       </div>
-    </details>`;
+      ${older.length ? html`<div class="older-releases">${older.map((entry) => this.#older(key, entry, label, level))}</div>` : nothing}
+    </div>`;
   }
 
   #releaseLink(
@@ -1234,18 +1356,20 @@ export class SliccUpdates extends ModelElement {
     const text = meta
       ? html`<span data-npm-meta>${meta}</span>`
       : html`<span class="version">${item.from ?? 'Not installed'}${item.to && item.to !== item.from ? html` → ${item.to}` : nothing}</span>`;
-    const link =
-      item.from !== null && (item.to === null || item.to === item.from)
-        ? this.#releaseLink(item.label, item.from, item.releases)
-        : nothing;
-    return html`<p class="meta">${text}${link === nothing ? nothing : html`<span>${link}</span>`}</p>`;
+    return html`<p class="meta">${text}</p>`;
   }
 
-  #light(item: UpdateItem): TemplateResult | typeof nothing {
-    if (item.state === 'current' && !item.beta) return nothing;
+  #itemLink(item: UpdateItem): TemplateResult | typeof nothing {
+    return item.from !== null && (item.to === null || item.to === item.from)
+      ? this.#releaseLink(item.label, item.from, item.releases)
+      : nothing;
+  }
+
+  #light(item: UpdateItem): Light | null {
+    if (item.state === 'current' && !item.beta) return null;
     const [variant, state] = item.beta && resting.has(item.state) ? betaLight : states[item.state];
     const label = item.state === 'failed' && item.from !== null ? 'Update failed' : state;
-    return html`<swc-status-light size="s" variant=${variant}>${label}</swc-status-light>`;
+    return [variant, label];
   }
 
   #item(item: UpdateItem): TemplateResult {
@@ -1256,16 +1380,24 @@ export class SliccUpdates extends ModelElement {
     const meta = npmMeta(shown);
     const note = npmNote(shown);
     const ahead = shown.npm?.state === 'offered' ? (shown.npm.latest ?? null) : null;
+    const bar = this.#progress(item);
+    const actions = this.#actions(item);
+    const offered = this.#held.get(key) ?? [];
+    const busy = bar !== nothing || item.state === 'queued';
+    const reserve = busy || offered.some((action) => logging.has(action as UpdateAction));
+    const entries = whatsNew(item.releases, item.from, ahead ?? item.to);
     return html`<article data-id=${item.id} data-state=${item.state} data-npm=${item.npm?.state ?? nothing} aria-label=${item.label}>
       <div class="head">
-        <div class="title">
-          <h3>${item.label}</h3>
+        <div class="name">
+          <h3 title=${item.label}>${item.label}</h3>
           ${item.beta ? html`<swc-badge size="s" variant="notice" subtle data-beta>Beta</swc-badge>` : nothing}
         </div>
-        ${this.#light(item)}
+        ${actions}
       </div>
-      ${this.#line(key, this.#version(item, meta), this.#progress(item), item.log)}
-      ${this.#log(key, item.log)}
+      <div class="split" ?data-stacked=${actions !== nothing || busy || Boolean(item.log)}>
+        ${this.#line(key, this.#light(item), this.#version(item, meta), bar, item.state === 'queued')}
+        ${this.#toggles(key, this.#itemLink(item), entries, item.log, reserve)}
+      </div>
       ${note ? html`<p class="npm" data-npm-note>${note}</p>` : nothing}
       ${
         error
@@ -1275,8 +1407,8 @@ export class SliccUpdates extends ModelElement {
             </div>`
           : nothing
       }
-      ${this.#actions(item)}
-      ${this.#whatsNew(`releases:item:${item.id}`, item.label, whatsNew(item.releases, item.from, ahead ?? item.to), 4)}
+      ${this.#log(key, item.log)}
+      ${this.#whatsNew(`releases:${key}`, item.label, entries, 4)}
     </article>`;
   }
 
@@ -1305,14 +1437,17 @@ export class SliccUpdates extends ModelElement {
       ${elsewhere(item).map((install) => html`<span data-install>${installText(install, item.version)}</span>`)}
       ${download ? html`<span data-size>${bytes}</span>` : nothing}
       ${requires ? html`<span data-requires>${requires}</span>` : nothing}
-      ${this.#packageLink(item)}
     </p>`;
   }
 
   #packageLink(item: PackageItem): TemplateResult | typeof nothing {
-    if (item.version === null || (item.offered !== null && item.offered !== item.version))
+    if (
+      item.pin ||
+      item.version === null ||
+      (item.offered !== null && item.offered !== item.version)
+    )
       return nothing;
-    return html`<span>${this.#releaseLink(item.label, item.version, item.releases, item.package)}</span>`;
+    return this.#releaseLink(item.label, item.version, item.releases, item.package);
   }
 
   #packageProgress(item: PackageItem): TemplateResult | typeof nothing {
@@ -1341,27 +1476,20 @@ export class SliccUpdates extends ModelElement {
       item.registry === 'unreachable' && item.version === null
         ? nothing
         : this.#packageMeta(item, all);
+    const bar = this.#packageProgress(item);
+    const queued = item.state === 'queued';
+    const reserve = bar !== nothing || queued || shown.some((action) => logging.has(action));
+    const entries = whatsNew(item.releases, item.version, item.offered, item.package);
+    const link = meta === nothing ? nothing : this.#packageLink(item);
+    const toggles = this.#toggles(key, link, entries, item.log, reserve);
     return html`<li data-id=${item.id} data-state=${item.state} data-registry=${item.registry ?? nothing}>
-      <div class="name">
-        <h3 title=${item.package}>${item.label}</h3>
-        ${light ? html`<swc-status-light size="s" variant=${light[0]}>${light[1]}</swc-status-light>` : nothing}
+      <div class="head">
+        <div class="name"><h3 title=${item.package}>${item.label}</h3></div>
+        <div class="buttons">${shown.map((action) => this.#packageButton(item, action, busy))}</div>
       </div>
-      <div class="buttons">${shown.map(
-        (action) =>
-          html`<swc-button
-            size="s"
-            variant="secondary"
-            data-action=${action}
-            accessible-label=${actionLabel(item, action)}
-            ?pending=${busy === action}
-            ?disabled=${busy !== undefined && busy !== action}
-            @click=${() => void this.actPackage(item.id, action)}
-          >${packageActions[action]}</swc-button>`
-      )}</div>
       ${item.registry === 'unreachable' ? nothing : html`<p class="description">${item.registry ? 'Checking npm…' : plain(item.description)}</p>`}
       ${item.withheld ? html`<p class="withheld" data-withheld>${withheldText(item.withheld)}</p>` : item.newer ? html`<p class="withheld" data-newer>${withheldText(item.newer.reason, `${item.newer.version} isn’t offered yet`)}</p>` : nothing}
-      ${this.#line(key, meta, this.#packageProgress(item), item.log)}
-      ${this.#log(key, item.log, html`<span class="package">${item.package}</span>\n`)}
+      ${this.#line(key, light, meta, bar, queued)}
       ${item.notes?.length || managed ? html`<p class="notes" data-notes>${(item.notes ?? []).map((note) => html`<span>${plain(note)}</span>`)}${managed ? html`<span data-managed>${managed}</span>` : nothing}</p>` : nothing}
       ${
         item.warnings?.length
@@ -1372,14 +1500,6 @@ export class SliccUpdates extends ModelElement {
           : nothing
       }
       ${
-        item.commands.length
-          ? html`<p class="commands"><span class="hidden">Commands: </span>${item.commands.map(
-              (command) => html`<code>${command}</code>`
-            )}</p>`
-          : nothing
-      }
-      ${this.#whatsNew(`releases:package:${item.id}`, item.label, whatsNew(item.releases, item.version, item.offered, item.package), 4)}
-      ${
         error
           ? html`<div class="error" role="alert" data-error>
               <swc-icon-alert-triangle size="s" aria-hidden="true"></swc-icon-alert-triangle>
@@ -1387,7 +1507,57 @@ export class SliccUpdates extends ModelElement {
             </div>`
           : nothing
       }
+      ${
+        item.commands.length || toggles !== nothing
+          ? html`<div class="split">
+              ${
+                item.commands.length
+                  ? html`<p class="commands"><span class="hidden">Commands: </span>${item.commands.map(
+                      (command) => html`<code>${command}</code>`
+                    )}</p>`
+                  : nothing
+              }
+              ${toggles}
+            </div>`
+          : nothing
+      }
+      ${this.#log(key, item.log, html`<span class="package">${item.package}</span>\n`)}
+      ${this.#whatsNew(`releases:${key}`, item.label, entries, 4)}
     </li>`;
+  }
+
+  #packageButton(
+    item: PackageItem,
+    action: PackageAction,
+    busy: PackageAction | undefined
+  ): TemplateResult {
+    const label = actionLabel(item, action);
+    const pending = busy === action;
+    const disabled = busy !== undefined && !pending;
+    const run = () => void this.actPackage(item.id, action);
+    if (action === 'remove') {
+      const id = `remove-${item.id}`;
+      return html`<span><swc-action-button
+          id=${id}
+          size="s"
+          quiet
+          data-action="remove"
+          accessible-label=${label}
+          ?pending=${pending}
+          ?disabled=${disabled}
+          @click=${run}
+        ><swc-icon-delete slot="icon"></swc-icon-delete></swc-action-button
+        ><swc-tooltip for=${id} placement="start">${label}</swc-tooltip></span>`;
+    }
+    return html`<swc-button
+      size="s"
+      variant="secondary"
+      data-action=${action}
+      accessible-label=${label}
+      ?pending=${pending}
+      ?disabled=${disabled}
+      @click=${run}
+    >${packageActions[action]}</swc-button>`;
   }
 
   #list(
@@ -1451,11 +1621,21 @@ export class SliccUpdates extends ModelElement {
     }`;
   }
 
+  #all(): TemplateResult | typeof nothing {
+    const names = this.#updatable().map(({ label }) => label);
+    if (!names.length && !this.updating) return nothing;
+    return html`<div class="all">
+      <swc-action-button size="s" quiet data-action="update-all" accessible-label=${names.length ? `Update all: ${list(names)}` : 'Update all'} ?pending=${this.updating} @click=${() => void this.updateAll()}>
+        <swc-icon-refresh slot="icon"></swc-icon-refresh>Update all
+      </swc-action-button>
+    </div>`;
+  }
+
   render(): TemplateResult {
     const port = this.model?.updates;
     const text = hint(port);
     const items = port?.list() ?? [];
-    return html`<div class="page" tabindex="-1">
+    return html`<div class="scroll"><div class="page" tabindex="-1">
       ${text ? html`<p class="hint">${text}</p>` : nothing}
       ${
         items.length
@@ -1473,6 +1653,6 @@ export class SliccUpdates extends ModelElement {
           : nothing
       }
       ${this.#packages(port)}
-    </div>`;
+    </div></div>${this.#all()}`;
   }
 }

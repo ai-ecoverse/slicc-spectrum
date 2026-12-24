@@ -23,6 +23,20 @@ async function open(t, params = {}) {
       window.roots().flatMap((root) => [...root.querySelectorAll('details > summary')]);
     window.summaryOf = (text) =>
       window.summaries().find((summary) => summary.textContent.trim().startsWith(text)) ?? null;
+    window.disclosureOf = (text) =>
+      window.summaryOf(text) ??
+      window
+        .roots()
+        .flatMap((root) => [...root.querySelectorAll('button[aria-expanded]')])
+        .find((button) => button.textContent.trim().startsWith(text)) ??
+      null;
+    window.isOpen = (text) => {
+      const node = window.disclosureOf(text);
+      if (node.matches('summary')) return node.parentElement.open;
+      const region = node.closest('[data-id]').querySelector('[data-releases]');
+      const open = region.checkVisibility();
+      return open && node.getAttribute('aria-controls') !== region.id ? null : open;
+    };
     window.laidOut = (node) =>
       !!node &&
       node.getBoundingClientRect().width > 0 &&
@@ -46,7 +60,7 @@ async function viewport(page, width, height = 860) {
 
 async function expanded(page, text) {
   const { result } = await page.send('Runtime.evaluate', {
-    expression: `window.summaryOf(${JSON.stringify(text)})`,
+    expression: `window.disclosureOf(${JSON.stringify(text)})`,
   });
   const { nodes } = await page.send('Accessibility.getPartialAXTree', {
     objectId: result.objectId,
@@ -61,7 +75,13 @@ const surfaces = [
     params: { network: 'ok' },
     summaries: ['Link another device', 'Other ways to reach every site'],
   },
-  { id: 'updates', params: { updates: 'restart' }, summaries: ['What’s new'] },
+  {
+    id: 'updates',
+    params: { updates: 'restart' },
+    buttons: ['What’s new'],
+    inside: 'What’s new',
+    summaries: ['1.12.2'],
+  },
   { id: 'settings', params: { vault: 'secrets' }, summaries: ['Removed'] },
 ];
 
@@ -73,8 +93,9 @@ for (const surface of surfaces) {
       window.app.show(id);
       return true;
     }, surface.id);
-    for (const text of surface.summaries)
-      await page.until((text) => window.laidOut(window.summaryOf(text)), text);
+    const { buttons = [], inside, summaries } = surface;
+    for (const text of inside ? buttons : summaries)
+      await page.until((text) => window.laidOut(window.disclosureOf(text)), text);
     const markers = await page.evaluate(() =>
       window.summaries().map((summary) => {
         const style = getComputedStyle(summary);
@@ -84,33 +105,39 @@ for (const surface of surfaces) {
         ];
       })
     );
-    assert.ok(markers.length >= surface.summaries.length, JSON.stringify(markers));
+    assert.ok(markers.length >= summaries.length, JSON.stringify(markers));
     assert.deepEqual(
       markers.filter(([, quiet]) => !quiet),
       [],
       'no summary in the app shows the native marker'
     );
-    for (const text of surface.summaries) {
+    for (const text of [...buttons, ...summaries]) {
+      if (inside && summaries.includes(text)) {
+        await page.evaluate((inside) => {
+          window.disclosureOf(inside).click();
+          return true;
+        }, inside);
+        await page.until((text) => window.laidOut(window.disclosureOf(text)), text);
+      }
       const state = () =>
         page.evaluate((text) => {
-          const summary = window.summaryOf(text);
-          const chevron = summary.querySelector(':scope > swc-icon-chevron-right.chevron');
+          const node = window.disclosureOf(text);
+          const chevron = node.querySelector(':scope > swc-icon-chevron-right.chevron');
           return {
-            open: summary.parentElement.open,
+            open: window.isOpen(text),
             chevron: !!chevron && chevron.getAttribute('aria-hidden') === 'true',
             turned: !!chevron && getComputedStyle(chevron).transform !== 'none',
-            inherits:
-              !!chevron && getComputedStyle(chevron).color === getComputedStyle(summary).color,
-            ring: summary.matches(':focus-visible') ? getComputedStyle(summary).outlineStyle : null,
+            inherits: !!chevron && getComputedStyle(chevron).color === getComputedStyle(node).color,
+            ring: node.matches(':focus-visible') ? getComputedStyle(node).outlineStyle : null,
           };
         }, text);
       const still = (text) =>
-        window.summaryOf(text).querySelector('.chevron').getAnimations().length === 0;
+        window.disclosureOf(text).querySelector('.chevron').getAnimations().length === 0;
       await page.evaluate((text) => {
-        const summary = window.summaryOf(text);
-        if (summary.parentElement.open) summary.parentElement.open = false;
+        if (window.isOpen(text)) window.disclosureOf(text).click();
         return true;
       }, text);
+      await page.until((text) => window.isOpen(text) === false, text);
       await page.until(still, text);
       assert.deepEqual(
         await state(),
@@ -119,11 +146,11 @@ for (const surface of surfaces) {
       );
       assert.equal(await expanded(page, text), false, text);
       await page.evaluate((text) => {
-        window.summaryOf(text).focus();
+        window.disclosureOf(text).focus();
         return true;
       }, text);
       await page.press('Enter');
-      await page.until((text) => window.summaryOf(text).parentElement.open, text);
+      await page.until((text) => window.isOpen(text), text);
       await page.until(still, text);
       assert.deepEqual(
         await state(),
@@ -132,7 +159,7 @@ for (const surface of surfaces) {
       );
       assert.equal(await expanded(page, text), true, text);
       await page.press(' ');
-      await page.until((text) => !window.summaryOf(text).parentElement.open, text);
+      await page.until((text) => window.isOpen(text) === false, text);
       await page.until(still, text);
       assert.deepEqual(
         await state(),

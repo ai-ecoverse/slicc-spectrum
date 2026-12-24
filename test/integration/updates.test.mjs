@@ -79,7 +79,7 @@ test('boot opens the panel and readiness closes it without closing a manual reop
         root.querySelector('[data-section=components] h2').textContent,
         at,
         checked.textContent === `Checked ${shown}`,
-        Boolean(root.querySelector('[data-id=agent] pre, details:not([data-releases])')),
+        Boolean(root.querySelector('[data-id=agent] pre, details:not(.release)')),
       ];
     }),
     [
@@ -110,7 +110,7 @@ test('boot opens the panel and readiness closes it without closing a manual reop
       return [
         toggle.getAttribute('aria-expanded'),
         toggle.getAttribute('aria-controls') === log.id,
-        toggle.parentElement.matches('.line[data-running]'),
+        toggle.closest('.split').querySelector('.line[data-running]') !== null,
         /downloaded 63/.test(log.textContent),
       ];
     }),
@@ -470,7 +470,7 @@ for (const [name, color, browser] of [
       const fits = await page.evaluate(() => {
         const node = window.$('slicc-app', 'slicc-dock', 'slicc-updates');
         const box = node.getBoundingClientRect();
-        return node.scrollWidth <= node.clientWidth && box.left >= 0 && box.right <= innerWidth;
+        return window.fits(node) && box.left >= 0 && box.right <= innerWidth;
       });
       assert.equal(fits, true);
       await page.screenshot(new URL(`updates-${name}-${scenario}.png`, page.dir));
@@ -687,7 +687,7 @@ test('a package install that fails shows no bar next to its Retry', async (t) =>
       const git = window.$('slicc-app', 'slicc-dock', 'slicc-updates', 'li[data-id=git]');
       return [
         Boolean(git.querySelector('swc-progress-bar')),
-        [...git.querySelectorAll('swc-button')].map((button) => button.dataset.action),
+        [...git.querySelectorAll('.buttons [data-action]')].map((button) => button.dataset.action),
       ];
     }),
     [false, ['retry']]
@@ -728,7 +728,7 @@ for (const [name, browser] of [
       const name = window.pkg('uv', 'h3').getBoundingClientRect();
       const buttons = window.pkg('uv', '.buttons').getBoundingClientRect();
       return {
-        fits: node.scrollWidth <= node.clientWidth,
+        fits: window.fits(node),
         beside: name.right <= buttons.left && name.top < buttons.bottom,
         name: name.width,
       };
@@ -824,7 +824,7 @@ const sampleRows = () => {
       height: Math.round(box.height * 10) / 10,
       next: Math.round((next.top - box.top) * 10) / 10,
       running: Boolean(row.querySelector('swc-progress-bar')),
-      buttons: [...row.querySelectorAll('swc-button')].map((button) =>
+      buttons: [...row.querySelectorAll('.buttons [data-action]')].map((button) =>
         [
           button.dataset.action,
           button.hasAttribute('pending') ? 'pending' : '',
@@ -862,7 +862,7 @@ for (const [name, browser] of [
     await page.evaluate(sampleRows);
     await page.evaluate(() => window.pkg('git', '[data-action=install]').click());
     await page.until(() => window.pkg('git')?.dataset.state === 'installed');
-    await page.until(() => !window.pkg('git', 'swc-button[pending]'));
+    await page.until(() => !window.pkg('git', '.buttons [pending]'));
     await page.until(() => window.frames.length > 3 && !window.frames.at(-1).running);
     const run = await page.evaluate(sampledRun);
     assert.equal(run.heights.length, 1, `heights ${run.heights}`);
@@ -872,6 +872,197 @@ for (const [name, browser] of [
     assert.deepEqual(page.errors, []);
   });
 }
+
+for (const width of [200, 227, 300, 400]) {
+  test(`starting an update in a ${width}px panel moves nothing and keeps names readable`, async (t) => {
+    const page = await packagesPage(t, 'mixed');
+    await page.evaluate((width) => {
+      window.model.updates.setScenario('available');
+      window.$('slicc-app', 'slicc-dock', 'slicc-updates').style.width = `${width}px`;
+    }, width);
+    await page.until(() => Boolean(window.updates('[data-id=agent] [data-action=update-now]')));
+    for (const [selector, action, busy] of [
+      ['article[data-id=agent]', 'update-now', ['downloading', 'linking']],
+      ['li[data-id=uv]', 'update', ['updating']],
+      ['li[data-id=git]', 'install', ['installing']],
+    ]) {
+      const seen = await page.evaluate(
+        async (selector, action, busy) => {
+          const row = window.updates(selector);
+          const frames = [];
+          const read = () => {
+            const light = row.querySelector('.line > swc-status-light');
+            frames.push({
+              state: row.dataset.state,
+              height: Math.round(row.getBoundingClientRect().height * 10) / 10,
+              name: Math.round(row.querySelector('h3').getBoundingClientRect().width),
+              light: light ? Math.round(light.getBoundingClientRect().height) : 16,
+              action: row.querySelector(`[data-action=${action}]`)?.getBoundingClientRect().left,
+            });
+          };
+          read();
+          row.querySelector(`[data-action=${action}]`).click();
+          while (frames.length < 3 || busy.includes(row.dataset.state)) {
+            await new Promise(requestAnimationFrame);
+            read();
+          }
+          const run = frames.filter((frame, index) => !index || busy.includes(frame.state));
+          return {
+            states: [...new Set(run.map((frame) => frame.state))],
+            heights: [...new Set(run.map((frame) => frame.height))],
+            names: [...new Set(run.map((frame) => frame.name))],
+            lights: [...new Set(run.map((frame) => frame.light))],
+            actions: [...new Set(run.map((frame) => frame.action))],
+          };
+        },
+        selector,
+        action,
+        busy
+      );
+      assert.ok(seen.states.length > 1, `${selector} ran: ${seen.states}`);
+      assert.equal(seen.heights.length, 1, `${selector} heights ${seen.heights}`);
+      assert.equal(seen.names.length, 1, `${selector} name widths ${seen.names}`);
+      assert.ok(seen.names[0] > 10, `${selector} name ${seen.names[0]}`);
+      assert.deepEqual(seen.lights, [16], `${selector} status on one line`);
+      assert.equal(seen.actions.length, 1, `${selector} button moved ${seen.actions}`);
+    }
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test('actions sit in the top right corner, the log and release links in the bottom right, and Remove is a named icon', async (t) => {
+  const page = await packagesPage(t, 'mixed');
+  await page.evaluate(() => window.model.updates.setScenario('restart'));
+  await page.until(() => Boolean(window.updates('[data-id=kernel] [data-action=reload]')));
+  for (const width of [300, 700]) {
+    const corners = await page.evaluate(async (width) => {
+      const element = window.$('slicc-app', 'slicc-dock', 'slicc-updates');
+      element.style.width = `${width}px`;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const gap = (selector, inner) => {
+        const row = window.updates(selector).getBoundingClientRect();
+        const box = window.updates(`${selector} ${inner}`).getBoundingClientRect();
+        return [Math.round(row.right - box.right), box.top - row.top < row.height / 2];
+      };
+      return {
+        reload: gap('[data-id=kernel]', '[data-action=reload]'),
+        news: gap('[data-id=kernel]', '[data-action=whats-new]'),
+        remove: gap('li[data-id=python]', '[data-action=remove]'),
+        link: gap('li[data-id=python]', '[data-action=release-notes]'),
+        log: gap('li[data-id=esbuild]', '[data-action=log]'),
+      };
+    }, width);
+    assert.deepEqual(
+      corners,
+      {
+        reload: [0, true],
+        news: [0, false],
+        remove: [0, true],
+        link: [0, false],
+        log: [0, false],
+      },
+      `${width}px`
+    );
+  }
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const button = window.pkg('uv', '[data-action=remove]');
+      return [
+        button.localName,
+        button.textContent.trim(),
+        Boolean(button.querySelector('swc-icon-delete')),
+        button.getAttribute('accessible-label'),
+        button.parentElement.querySelector('swc-tooltip').textContent.trim(),
+      ];
+    }),
+    ['swc-action-button', '', true, 'Remove uv', 'Remove uv']
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('Update all stays at the bottom, runs every offered update and nothing else, and leaves when none is left', async (t) => {
+  const page = await packagesPage(t, 'mixed');
+  await page.evaluate(() => {
+    window.all = () => window.updates('[data-action=update-all]');
+    window.model.updates.setScenario('restart');
+  });
+  await page.until(() => window.all()?.getAttribute('accessible-label') === 'Update all: uv');
+  await page.evaluate(() => {
+    window.model.updates.setScenario('available');
+    window.sent = [];
+    const port = window.model.updates;
+    for (const name of ['act', 'actPackage']) {
+      const run = port[name].bind(port);
+      port[name] = (id, action) => {
+        window.sent.push([id, action]);
+        return run(id, action);
+      };
+    }
+  });
+  await page.until(
+    () => window.all()?.getAttribute('accessible-label') === 'Update all: Agent (/opt/agent) and uv'
+  );
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const element = window.$('slicc-app', 'slicc-dock', 'slicc-updates');
+      const scroll = element.shadowRoot.querySelector('.scroll');
+      const bar = window.all().parentElement;
+      const top = bar.getBoundingClientRect().top;
+      scroll.scrollTop = scroll.scrollHeight;
+      return [
+        window.all().textContent.trim(),
+        Math.round(element.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom),
+        getComputedStyle(bar).borderBlockStartWidth,
+        bar.getBoundingClientRect().top === top && scroll.scrollTop > 0,
+      ];
+    }),
+    ['Update all', 0, '1px', true]
+  );
+  await page.evaluate(() => {
+    window.all().focus();
+    window.all().click();
+    window.all().click();
+  });
+  await page.until(() => window.all()?.hasAttribute('pending'));
+  await page.until(() => !window.all());
+  assert.deepEqual(await page.evaluate(() => window.sent), [
+    ['agent', 'update-now'],
+    ['uv', 'update'],
+  ]);
+  assert.deepEqual(
+    await page.evaluate(() => [
+      window.updates('[data-id=agent]').dataset.state,
+      window.updates('[data-id=kernel]').dataset.state,
+      window.pkg('uv').dataset.state,
+      window.pkg('pdf').dataset.state,
+      window.focused()?.className,
+    ]),
+    ['ready', 'ready', 'installed', 'failed', 'page']
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('Update all goes on when one update fails, and says why on its row', async (t) => {
+  const page = await packagesPage(t, 'mixed');
+  await page.evaluate(() => {
+    window.model.updates.setScenario('available');
+    window.model.updates.act = async () => {
+      throw new Error('The update service is offline.');
+    };
+  });
+  await page.until(() => Boolean(window.updates('[data-id=agent] [data-action=update-now]')));
+  await page.evaluate(() => window.updates('[data-action=update-all]').click());
+  await page.until(() => window.pkg('uv').dataset.state === 'installed');
+  await page.until(() => !window.updates('[data-action=update-all]').hasAttribute('pending'));
+  assert.deepEqual(
+    await page.evaluate(() => [
+      window.updates('[data-id=agent] [role=alert]').textContent.trim(),
+      window.updates('[data-action=update-all]').getAttribute('accessible-label'),
+    ]),
+    ['The update service is offline.', 'Update all: Agent (/opt/agent)']
+  );
+  assert.deepEqual(page.errors, []);
+});
 
 test('a component update keeps its row still and holds its buttons until it ends', async (t) => {
   const page = await open(t);
@@ -884,7 +1075,7 @@ test('a component update keeps its row still and holds its buttons until it ends
   await page.evaluate(sampleRows);
   await page.evaluate(() => window.sampled().querySelector('[data-action=update-now]').click());
   await page.until(() => window.sampled().dataset.state === 'ready');
-  await page.until(() => !window.sampled().querySelector('swc-button[pending]'));
+  await page.until(() => !window.sampled().querySelector('.buttons [pending]'));
   await page.until(() => window.frames.length > 3 && !window.frames.at(-1).running);
   const run = await page.evaluate(sampledRun);
   assert.equal(run.heights.length, 1, `heights ${run.heights}`);
@@ -904,7 +1095,7 @@ test('Install log keeps focus when the run under it ends', async (t) => {
   await page.until(() => Boolean(window.agent()?.querySelector('[data-action=update-now]')));
   await page.evaluate(() => window.agent().querySelector('[data-action=update-now]').click());
   await page.until(() => {
-    const toggle = window.agent().querySelector('[data-running] [data-action=log]');
+    const toggle = window.agent().querySelector('.split:has(> [data-running]) [data-action=log]');
     if (!toggle) return false;
     toggle.focus();
     window.toggle = toggle;
@@ -981,21 +1172,26 @@ test('a ready update shows what’s new for its whole range, and rows without no
     window.app.show('updates');
     return true;
   });
-  await page.until(() => Boolean(window.inUpdates('[data-id=kernel] details[data-releases]')));
+  await page.until(() => Boolean(window.inUpdates('[data-id=kernel] [data-releases]')));
   assert.deepEqual(
     await page.evaluate(() => {
-      const details = window.inUpdates('[data-id=kernel] details[data-releases]');
-      return [details.open, details.querySelector('summary').textContent.trim()];
+      const details = window.inUpdates('[data-id=kernel] [data-releases]');
+      return [
+        !details.hidden,
+        window.inUpdates('[data-id=kernel] [data-action=whats-new]').textContent.trim(),
+        details.getAttribute('role'),
+        details.getAttribute('aria-label'),
+      ];
     }),
-    [false, 'What’s new']
+    [false, 'What’s new', 'region', 'Kernel: what’s new']
   );
   await page.evaluate(() => {
     window.inUpdates('[data-id=kernel] [data-action=whats-new]').click();
     return true;
   });
-  await page.until(() => window.inUpdates('[data-id=kernel] details[data-releases]').open);
+  await page.until(() => window.inUpdates('[data-id=kernel] [data-releases]').hidden === false);
   const kernel = await page.evaluate(() => {
-    const details = window.inUpdates('[data-id=kernel] details[data-releases]');
+    const details = window.inUpdates('[data-id=kernel] [data-releases]');
     const releases = [...details.querySelectorAll('.release')];
     return {
       versions: releases.map((release) => release.dataset.version),
@@ -1013,7 +1209,7 @@ test('a ready update shows what’s new for its whole range, and rows without no
   assert.deepEqual(kernel.certified, [true, true, false]);
   await page.evaluate(() => {
     for (const summary of window
-      .inUpdates('[data-id=kernel] details[data-releases]')
+      .inUpdates('[data-id=kernel] [data-releases]')
       .querySelectorAll('.release > summary'))
       summary.click();
     return true;
@@ -1024,7 +1220,7 @@ test('a ready update shows what’s new for its whole range, and rows without no
     )
   );
   kernel.text = await page.evaluate(
-    () => window.inUpdates('[data-id=kernel] details[data-releases]').innerText
+    () => window.inUpdates('[data-id=kernel] [data-releases]').innerText
   );
   assert.deepEqual(kernel.links[0], [
     'Kernel 1.13.0 release notes',
@@ -1050,7 +1246,7 @@ test('a ready update shows what’s new for its whole range, and rows without no
   });
   await page.until(() => Boolean(window.inUpdates('[data-id=global][data-state=failed]')));
   assert.equal(
-    await page.evaluate(() => Boolean(window.inUpdates('[data-id=global] details[data-releases]'))),
+    await page.evaluate(() => Boolean(window.inUpdates('[data-id=global] [data-releases]'))),
     false
   );
   assert.deepEqual(page.errors, []);
@@ -1091,10 +1287,10 @@ test('what’s new expands only the newest release, the older ones are headers t
     window.inUpdates('[data-id=kernel] [data-action=whats-new]').click();
     return true;
   });
-  await page.until(() => window.inUpdates('[data-id=kernel] details[data-releases]').open);
+  await page.until(() => window.inUpdates('[data-id=kernel] [data-releases]').hidden === false);
   const read = () =>
     page.evaluate(() => {
-      const details = window.inUpdates('[data-id=kernel] details[data-releases]');
+      const details = window.inUpdates('[data-id=kernel] [data-releases]');
       return [...details.querySelectorAll('.release')].map((release) => {
         const notes = release.querySelector('.markdown');
         const cut = release.querySelector('[data-cut] a');
@@ -1242,12 +1438,12 @@ test('a third-party release with a cert block shows no Certified badge, while an
   });
   await page.until(() =>
     ['kernel', 'agent'].every(
-      (id) => window.inUpdates(`[data-id=${id}] details[data-releases]`).open
+      (id) => window.inUpdates(`[data-id=${id}] [data-releases]`).hidden === false
     )
   );
   const read = (id) =>
     page.evaluate((id) => {
-      const details = window.inUpdates(`[data-id=${id}] details[data-releases]`);
+      const details = window.inUpdates(`[data-id=${id}] [data-releases]`);
       return {
         releases: [...details.querySelectorAll('.release')].map((release) => ({
           version: release.dataset.version,
@@ -1326,12 +1522,12 @@ test('Certified needs the cert block to name the release’s version, and on a p
   });
   await page.until(() =>
     ['[data-id=kernel]', 'li[data-id=uv]'].every(
-      (row) => window.inUpdates(`${row} details[data-releases]`).open
+      (row) => window.inUpdates(`${row} [data-releases]`).hidden === false
     )
   );
   const read = (row) =>
     page.evaluate((row) => {
-      const details = window.inUpdates(`${row} details[data-releases]`);
+      const details = window.inUpdates(`${row} [data-releases]`);
       return {
         releases: [...details.querySelectorAll('.release')].map((release) => [
           release.dataset.version,
@@ -1399,10 +1595,10 @@ test('hostile release notes render as text and https links only, load no image a
     window.inUpdates('[data-id=kernel] [data-action=whats-new]').click();
     return true;
   });
-  await page.until(() => window.inUpdates('[data-id=kernel] details[data-releases]').open);
+  await page.until(() => window.inUpdates('[data-id=kernel] [data-releases]').hidden === false);
   const seen = await page.evaluate(async () => {
     await new Promise((resolve) => setTimeout(resolve, 300));
-    const details = window.inUpdates('[data-id=kernel] details[data-releases]');
+    const details = window.inUpdates('[data-id=kernel] [data-releases]');
     const notes = details.querySelector('.release[data-version="1.13.0"] .markdown');
     const allowed = new Set(['P', 'UL', 'LI', 'A', 'CODE', 'PRE', 'STRONG', 'EM']);
     return {
@@ -1427,9 +1623,7 @@ test('hostile release notes render as text and https links only, load no image a
       fits: (() => {
         const panel = window.inUpdates('.page').closest('.page');
         const host = window.$('slicc-app', 'slicc-dock', 'slicc-updates');
-        return (
-          host.scrollWidth <= host.clientWidth && panel.getBoundingClientRect().right <= innerWidth
-        );
+        return window.fits(host) && panel.getBoundingClientRect().right <= innerWidth;
       })(),
       images: performance
         .getEntriesByType('resource')
@@ -1483,12 +1677,12 @@ test('package rows link their release or npm page, show what’s new after the c
     const uv = window.inUpdates('li[data-id=uv]');
     const children = [...uv.children];
     return {
-      biome: link('li[data-id=biome] .meta a[data-action=npm-page]'),
-      python: link('li[data-id=python] .meta a[data-action=release-notes]'),
-      uvLink: Boolean(uv.querySelector('.meta a')),
+      biome: link('li[data-id=biome] .toggles a[data-action=npm-page]'),
+      python: link('li[data-id=python] .toggles a[data-action=release-notes]'),
+      uvLink: Boolean(uv.querySelector('.toggles a')),
       order:
-        children.indexOf(uv.querySelector(':scope > .commands')) <
-        children.indexOf(uv.querySelector(':scope > details[data-releases]')),
+        children.indexOf(uv.querySelector(':scope > .split')) <
+        children.indexOf(uv.querySelector(':scope > [data-releases]')),
       versions: [...uv.querySelectorAll('.release')].map((release) => release.dataset.version),
       pins: [...window.inUpdates('section[data-section=user-packages]').querySelectorAll('a')]
         .length,
@@ -1520,7 +1714,7 @@ test('package rows link their release or npm page, show what’s new after the c
     window.inUpdates('li[data-id=uv] [data-action=whats-new]').click();
     return true;
   });
-  await page.until(() => window.inUpdates('li[data-id=uv] details[data-releases]').open);
+  await page.until(() => window.inUpdates('li[data-id=uv] [data-releases]').hidden === false);
   await page.send('Emulation.setDeviceMetricsOverride', {
     width: 420,
     height: 860,
@@ -1533,8 +1727,8 @@ test('package rows link their release or npm page, show what’s new after the c
     return true;
   });
   await page.until(() => {
-    const details = window.inUpdates('li[data-id=uv] details[data-releases]');
-    return details?.open === true && details.getBoundingClientRect().right <= innerWidth;
+    const details = window.inUpdates('li[data-id=uv] [data-releases]');
+    return details?.hidden === false && details.getBoundingClientRect().right <= innerWidth;
   });
   assert.deepEqual(page.errors, []);
 });
@@ -1559,7 +1753,9 @@ test('a package installed elsewhere shows as installed where it lives, never off
         light: li.querySelector('swc-status-light')?.textContent.trim(),
         version: li.querySelector('.version')?.textContent,
         where: [...li.querySelectorAll('[data-install]')].map((span) => span.textContent),
-        actions: [...li.querySelectorAll('swc-button')].map((button) => button.dataset.action),
+        actions: [...li.querySelectorAll('.buttons [data-action]')].map(
+          (button) => button.dataset.action
+        ),
         managed: li.querySelector('[data-managed]')?.textContent,
       };
     };
@@ -1607,7 +1803,7 @@ test('a package installed elsewhere shows as installed where it lives, never off
     await page.evaluate(() => [
       window.pkg('tsc', '.version').textContent,
       window.pkg('tsc', '[data-install]').textContent,
-      [...window.pkg('tsc').querySelectorAll('swc-button')].length,
+      [...window.pkg('tsc').querySelectorAll('.buttons [data-action]')].length,
     ]),
     ['5.9.3', 'for cone, via pnpm', 0]
   );
@@ -1619,7 +1815,7 @@ test('a package installed elsewhere shows as installed where it lives, never off
     state: window.pkg('biome').dataset.state,
     light: window.pkg('biome', 'swc-status-light').textContent.trim(),
     where: [...window.pkg('biome').querySelectorAll('[data-install]')].map((s) => s.textContent),
-    actions: [...window.pkg('biome').querySelectorAll('swc-button')].map(
+    actions: [...window.pkg('biome').querySelectorAll('.buttons [data-action]')].map(
       (b) => `${b.dataset.action}: ${b.getAttribute('accessible-label')}`
     ),
     managed: window.pkg('biome', '[data-managed]')?.textContent ?? null,
@@ -1664,7 +1860,7 @@ async function packagesPage(t, packages, browser = chrome, color = 'light') {
         registry: row.dataset.registry ?? null,
         light: row.querySelector('swc-status-light')?.textContent.trim() ?? null,
         version: row.querySelector('.meta .version')?.textContent.trim() ?? null,
-        buttons: [...row.querySelectorAll('.buttons swc-button')].map(
+        buttons: [...row.querySelectorAll('.buttons [data-action]')].map(
           (button) => button.dataset.action
         ),
         withheld: row.querySelector('[data-withheld]')?.textContent.trim() ?? null,
@@ -1766,7 +1962,7 @@ for (const [name, browser] of [
     assert.equal(
       await page.evaluate(() => {
         const node = window.$('slicc-app', 'slicc-dock', 'slicc-updates');
-        return node.scrollWidth <= node.clientWidth;
+        return window.fits(node);
       }),
       true
     );
@@ -1924,7 +2120,7 @@ for (const [name, browser] of [
     assert.equal(
       await page.evaluate(() => {
         const node = window.$('slicc-app', 'slicc-dock', 'slicc-updates');
-        return node.scrollWidth <= node.clientWidth;
+        return window.fits(node);
       }),
       true
     );

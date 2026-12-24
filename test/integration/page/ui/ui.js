@@ -223,6 +223,11 @@ window.layout = () => {
   );
 };
 
+window.fits = (element) =>
+  [element, element.shadowRoot?.querySelector('.scroll')].every(
+    (box) => !box || box.scrollWidth <= box.clientWidth
+  );
+
 window.row = (path) => {
   const tree = window.$(
     'slicc-app',
