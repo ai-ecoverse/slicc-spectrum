@@ -169,9 +169,20 @@ export class SliccNotices extends ModelElement {
     }
   }
 
+  #guestFiles = (): void => {
+    this.dispatchEvent(
+      new CustomEvent('show-surface', {
+        detail: { id: 'guest-files' },
+        bubbles: true,
+        composed: true,
+      })
+    );
+  };
+
   #notice(notice: Notice): TemplateResult {
     const pending = this.pending.get(notice.id);
     const failure = this.failures.get(notice.id);
+    const files = notice.id.startsWith('guest-files:') && !!this.model?.guestFolders;
     return html`<div class="notice" role="status" data-notice=${notice.id} data-tone=${notice.tone}>
       ${notice.tone === 'warning' ? html`<swc-icon-alert-triangle></swc-icon-alert-triangle>` : html`<swc-icon-info-circle></swc-icon-info-circle>`}
       <div class="text">
@@ -179,8 +190,8 @@ export class SliccNotices extends ModelElement {
         <p>${notice.body}</p>
         ${failure ? html`<p class="problem" data-error><swc-icon-alert-triangle></swc-icon-alert-triangle><span>${failure}</span></p>` : nothing}
         ${
-          notice.actions.length
-            ? html`<div class="actions">${notice.actions.map(
+          notice.actions.length || files
+            ? html`<div class="actions">${files ? html`<swc-button size="s" variant="secondary" fill-style="outline" data-action="open-guest-files" @click=${this.#guestFiles}>Open Guest files</swc-button>` : nothing}${notice.actions.map(
                 (action) =>
                   html`<swc-button size="s" variant="secondary" fill-style="outline" data-action=${action.id} ?pending=${pending === action.id} ?disabled=${!!pending && pending !== action.id} @click=${() => void this.act(notice.id, action.id)}>${action.label}</swc-button>`
               )}</div>`

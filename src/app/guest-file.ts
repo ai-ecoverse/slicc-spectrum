@@ -26,7 +26,9 @@ import {
   type LookView,
   linked,
   linkedLine,
+  listable,
   lookView,
+  movedLine,
   name,
   placed,
   sizeOf,
@@ -73,6 +75,9 @@ export function effectOf(file: FileView, look: LookView): Effect {
   if (file.status === 'deleted' || (look.after === null && look.before !== null)) return 'deleted';
   return file.status === 'modified' || look.before !== null ? 'replaced' : 'added';
 }
+
+const updatingLine =
+  'The copy is being updated. Until it’s done you can read this file, but not accept or discard it.';
 
 export function problemLine(problem: Exclude<Unshown, null>, size: string): string {
   const amount = size ? ` (${size})` : '';
@@ -134,6 +139,7 @@ export class SliccGuestFile extends ThemedElement {
   #last: Shown | null = null;
   #mark = 0;
   #locked = false;
+  #again = false;
 
   constructor() {
     super();
@@ -248,6 +254,7 @@ export class SliccGuestFile extends ThemedElement {
     this.busy = '';
     this.popup = false;
     this.#asked = '';
+    this.#again = false;
     this.#last = null;
     this.#request += 1;
   }
@@ -291,7 +298,16 @@ export class SliccGuestFile extends ThemedElement {
   #where(): Where | null {
     const folder = foldersOf(this.model).find(({ id }) => id === this.folder);
     const file = folder?.files.find(({ path }) => path === this.path);
-    return folder && file && answerable(folder) ? { folder, file } : null;
+    return folder && file && listable(folder) ? { folder, file } : null;
+  }
+
+  #going(): string {
+    const state = foldersOf(this.model).find(({ id }) => id === this.folder)?.state;
+    if (state === 'copying')
+      return 'The folder is being copied. If this file is still waiting afterwards, it shows here again.';
+    return state === 'updating'
+      ? 'The copy is being updated. If this file is still waiting afterwards, it shows here again.'
+      : '';
   }
 
   protected willUpdate(changed: PropertyValues): void {
@@ -310,13 +326,22 @@ export class SliccGuestFile extends ThemedElement {
     }
     const { folder, file } = at;
     if (this.done && answers(this.done, at)) return;
-    const { version, handle, blocked, status, look } = file;
-    const asked = JSON.stringify([version, folder.into, handle, blocked, status, look]);
-    if (asked === this.#asked) return;
     const { shown } = this;
+    const { version, handle, blocked, status, look } = file;
+    const updating = folder.state === 'updating';
+    if (updating && shown) {
+      this.#asked = '';
+      this.#again = true;
+      return;
+    }
+    const asked = JSON.stringify([version, folder.into, handle, blocked, status, look, updating]);
+    if (asked === this.#asked) return;
+    const again = this.#again;
     this.#asked = asked;
+    this.#again = false;
     this.done = null;
     if (
+      !again &&
       shown &&
       shown.look.version === version &&
       shown.into === folder.into &&
@@ -377,6 +402,7 @@ export class SliccGuestFile extends ThemedElement {
   }
 
   #refusal(folder: FolderView, file: FileView, shown: Shown): string {
+    if (!answerable(folder)) return updatingLine;
     if (file.blocked) return blockedLine(file.blocked);
     if (folder.into === null) return 'Choose a folder for accepted files first.';
     const unshown = this.#unshown(shown);
@@ -396,10 +422,10 @@ export class SliccGuestFile extends ThemedElement {
     const at = placed(folder, file.path);
     const effect = effectOf(file, shown.look);
     const unshown = this.#unshown(shown);
-    if (!unshown) return effect === 'deleted' ? deletion(at) : null;
+    if (!unshown) return effect === 'deleted' ? deletion(folder, file) : null;
     const seen = 'It couldn’t be shown here, so you haven’t seen what’s in it.';
     if (effect === 'deleted') {
-      const asked = deletion(at);
+      const asked = deletion(folder, file);
       return { ...asked, body: `${seen} ${asked.body}` };
     }
     return {
@@ -420,7 +446,9 @@ export class SliccGuestFile extends ThemedElement {
     if (!this.#arming.settled()) return;
     const question = this.#question(folder, file, shown);
     if (question && !(await confirm(question))) return;
+    const now = this.#where();
     if (this.shown !== shown || this.busy || watchOnly(this.model)) return;
+    if (!now || !answerable(now.folder)) return;
     const { handle } = shown.look;
     const items = [{ path: this.path, handle: handle as string }];
     await this.#answer('accept', () => port.accept?.(this.folder, items), {
@@ -436,6 +464,7 @@ export class SliccGuestFile extends ThemedElement {
     const port = this.model?.guestFolders;
     const version = this.shown?.look.version || at?.file.version;
     if (!at || !version || !port?.discard || this.busy || watchOnly(this.model)) return;
+    if (!answerable(at.folder)) return;
     const items = [{ path: this.path, version }];
     await this.#answer('discard', () => port.discard?.(this.folder, items), {
       kind: 'discarded',
@@ -514,6 +543,7 @@ export class SliccGuestFile extends ThemedElement {
           : html`<p data-fact="place" data-effect=${effect}>${effects[effect]}<span class="at">${name(placed(folder, file.path))}</span></p>`
       }
       ${folder.into !== null && linked(this.model, placed(folder, file.path)) ? this.#warn(linkedLine, 'linked') : nothing}
+      ${file.movedTo === null ? nothing : this.#info(movedLine(file), 'moved')}
       ${executable ? this.#warn(executable, 'executable') : nothing}
       ${look.redacted ? this.#info('Secrets are replaced in this view. If a secret changed, that doesn’t show as a change.', 'redacted') : nothing}
       ${text.hidden ? this.#info('This file has hidden characters or unusual spaces. They’re marked in the text.', 'hidden') : nothing}
@@ -611,6 +641,8 @@ export class SliccGuestFile extends ThemedElement {
 
   #content(at: Where | null): TemplateResult {
     if (this.done) return this.#result(this.done);
+    const going = at ? '' : this.#going();
+    if (going) return html`<div class="facts" role="status" data-going><p>${going}</p></div>`;
     if (!at)
       return html`<div class="facts" role="status" data-gone><p>This file isn’t waiting any more. The guest removed it, or it was answered somewhere else.</p></div>`;
     if (this.failed)
@@ -626,14 +658,16 @@ export class SliccGuestFile extends ThemedElement {
     if (watchOnly(this.model)) return html`<span class="hint" data-watch-note>Watch only</span>`;
     const refusal = shown
       ? this.#refusal(folder, file, shown)
-      : file.blocked
-        ? blockedLine(file.blocked)
-        : '';
+      : !answerable(folder)
+        ? updatingLine
+        : file.blocked
+          ? blockedLine(file.blocked)
+          : '';
     const accepts = !!port?.accept && !!shown && !refusal;
     const read = !!shown && this.#read(file, shown);
     const hint = accepts && !read && this.#ends.hidden(String(shown.mark));
     return html`${refusal ? html`<span class="hint" data-refusal>${refusal}</span>` : hint ? html`<span class="hint" data-allow-hint>Scroll to the end to accept it.</span>` : nothing}
-      ${port?.discard && file.version ? html`<swc-button size="s" variant="secondary" fill-style="outline" data-action="discard" ?pending=${busy === 'discard'} ?disabled=${busy === 'accept'} @click=${(event: MouseEvent) => this.#click(event, () => this.discard())}>Discard</swc-button>` : nothing}
+      ${port?.discard && file.version && answerable(folder) ? html`<swc-button size="s" variant="secondary" fill-style="outline" data-action="discard" ?pending=${busy === 'discard'} ?disabled=${busy === 'accept'} @click=${(event: MouseEvent) => this.#click(event, () => this.discard())}>Discard</swc-button>` : nothing}
       ${accepts ? html`<swc-button size="s" variant="accent" data-action="accept" ?pending=${busy === 'accept'} ?disabled=${busy === 'discard' || !read} @click=${(event: MouseEvent) => this.#click(event, () => this.accept())}>Accept</swc-button>` : nothing}`;
   }
 

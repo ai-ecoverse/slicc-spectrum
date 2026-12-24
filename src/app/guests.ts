@@ -10,10 +10,14 @@ import '@spectrum-web-components/menu/sp-menu-item.js';
 import '@spectrum-web-components/picker/sp-picker.js';
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
-import type { Agent, GuestGate, GuestPort, GuestSeat } from '../model/types.ts';
+import type { Agent, GuestGate, GuestPort, GuestSeat, SliccModel } from '../model/types.ts';
 import { controlStyles, labelText } from './command-display.ts';
 import { dialogStyles, focused, focusField, themeOf } from './confirm.ts';
 import { failure } from './files.ts';
+import { baseOf, name } from './guest-files-view.ts';
+import { adds, busy, problemFact, ShareSteps, shareStyles } from './guest-share.ts';
+import { type Chosen, chosenLine, sharePort, takenBy } from './guest-share-view.ts';
+import { said, shownLabel } from './hidden-text.ts';
 
 const hour = 3_600_000;
 const day = 24 * hour;
@@ -128,6 +132,12 @@ export function guestExpiry(seat: GuestSeat, now = Date.now()): string {
   return `Expires in ${days} ${days === 1 ? 'day' : 'days'}`;
 }
 
+export interface Shared {
+  folder: Chosen;
+  state: 'waiting' | 'sending' | 'started' | 'failed';
+  why: string;
+}
+
 export function pendingLabel(count: number): string {
   return `${count} waiting for review`;
 }
@@ -145,6 +155,9 @@ export class SliccGuestInvite extends LitElement {
     url: { state: true },
     copied: { state: true },
     uncopied: { state: true },
+    chosen: { state: true },
+    dropped: { state: true },
+    shared: { state: true },
   };
   declare cone: string;
   declare label: string;
@@ -157,6 +170,11 @@ export class SliccGuestInvite extends LitElement {
   declare url: string;
   declare copied: boolean;
   declare uncopied: boolean;
+  declare chosen: readonly Chosen[];
+  declare dropped: string;
+  declare shared: readonly Shared[];
+  readonly steps: ShareSteps = new ShareSteps(this);
+  model: SliccModel | null = null;
   port: GuestPort | null = null;
   cones: readonly GuestCone[] = [];
   trigger: HTMLElement | null = null;
@@ -176,11 +194,15 @@ export class SliccGuestInvite extends LitElement {
     this.url = '';
     this.copied = false;
     this.uncopied = false;
+    this.chosen = [];
+    this.dropped = '';
+    this.shared = [];
   }
 
   static styles = [
     dialogStyles,
     controlStyles,
+    ...shareStyles,
     css`
       .fields,
       .link,
@@ -231,6 +253,30 @@ export class SliccGuestInvite extends LitElement {
         font-size: var(--swc-font-size-100);
         overflow-wrap: anywhere;
       }
+      .folders {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: var(--swc-spacing-200);
+        font-size: var(--swc-font-size-100);
+        overflow-wrap: anywhere;
+      }
+      .folders ul {
+        align-self: stretch;
+        gap: var(--swc-spacing-200);
+      }
+      .folders li {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: var(--swc-spacing-75) var(--swc-spacing-200);
+      }
+      .folders li > .fact {
+        grid-column: 1;
+      }
+      .share.folders {
+        margin-block-start: var(--swc-spacing-300);
+      }
       .problem {
         display: flex;
         align-items: flex-start;
@@ -256,8 +302,11 @@ export class SliccGuestInvite extends LitElement {
   }
 
   #focus(selector: string): void {
-    const target = this.renderRoot.querySelector(selector) as LitElement;
-    void target.updateComplete.then(() => target.focus());
+    void this.updateComplete.then(async () => {
+      const target = this.renderRoot.querySelector<LitElement>(selector);
+      await target?.updateComplete;
+      target?.focus();
+    });
   }
 
   protected firstUpdated(): void {
@@ -298,7 +347,77 @@ export class SliccGuestInvite extends LitElement {
   }
 
   #setCone(event: Event): void {
+    const { name } = this.#current;
     this.cone = this.#pick(event);
+    if (!this.chosen.length) return;
+    this.chosen = [];
+    this.dropped = name;
+  }
+
+  get #guest(): string {
+    return this.#seat?.label ?? (this.label.trim() || 'Your guest');
+  }
+
+  #choose(): void {
+    const model = this.model as SliccModel;
+    this.steps.start({
+      model,
+      agentId: this.#current.id,
+      guest: this.#guest,
+      title: 'Choose a folder to share',
+      action: 'Add folder',
+      nested: true,
+      taken: () => takenBy(this.chosen),
+      send: async (folder) => {
+        this.chosen = [...this.chosen, folder];
+        this.dropped = '';
+      },
+      closed: () => this.#focus('[data-action=choose-folder]'),
+    });
+  }
+
+  #drop(folder: Chosen): void {
+    this.chosen = this.chosen.filter((other) => other !== folder);
+    this.#focus('[data-action=choose-folder]');
+  }
+
+  #mark(folder: Chosen, change: Partial<Shared>): void {
+    this.shared = this.shared.map((one) => (one.folder === folder ? { ...one, ...change } : one));
+  }
+
+  async #share(seat: GuestSeat): Promise<void> {
+    for (const { folder } of this.shared) {
+      this.#mark(folder, { state: 'sending' });
+      try {
+        await adds(this.model as SliccModel, seat.id, folder.pick);
+        this.#mark(folder, { state: 'started' });
+      } catch (error) {
+        this.#mark(folder, { state: 'failed', why: failure(error) });
+      }
+    }
+  }
+
+  get #sharing(): boolean {
+    return this.shared.some(({ state }) => state === 'waiting' || state === 'sending');
+  }
+
+  #again(folder: Chosen): void {
+    const model = this.model as SliccModel;
+    const { id, agentId } = this.#seat as GuestSeat;
+    this.steps.start({
+      model,
+      agentId,
+      guest: this.#guest,
+      title: '',
+      action: 'Share copy',
+      nested: true,
+      start: folder.picked,
+      send: async (next) => {
+        await adds(model, id, next.pick);
+        this.#mark(folder, { folder: next, state: 'started', why: '' });
+      },
+      closed: () => this.#focus('[data-action=done-guest]'),
+    });
   }
 
   protected willUpdate(): void {
@@ -337,9 +456,10 @@ export class SliccGuestInvite extends LitElement {
       });
       this.#seat = seat;
       this.url = url;
+      this.shared = this.chosen.map((folder) => ({ folder, state: 'waiting', why: '' }));
       this.pending = false;
-      await this.updateComplete;
       this.#focus('[data-action=copy-guest-url]');
+      await this.#share(seat);
     } catch (error) {
       this.pending = false;
       this.error = failure(error);
@@ -358,7 +478,13 @@ export class SliccGuestInvite extends LitElement {
   }
 
   #cancel(event: Event): void {
-    if (this.pending) event.preventDefault();
+    if (this.pending || this.#sharing || this.steps.open) event.preventDefault();
+  }
+
+  #escape(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || !(this.steps.open || this.#sharing)) return;
+    event.preventDefault();
+    if (this.steps.open) this.steps.back();
   }
 
   #closed(): void {
@@ -381,6 +507,42 @@ export class SliccGuestInvite extends LitElement {
         ${options.map((option) => html`<sp-menu-item value=${option.value}>${option.label}<span slot="description">${option.description}</span></sp-menu-item>`)}
       </sp-picker>
       <sp-help-text size="m" data-help=${field}>${chosen.description}</sp-help-text>
+    </div>`;
+  }
+
+  #folders(): TemplateResult | typeof nothing {
+    if (!sharePort(this.model)) return nothing;
+    return html`<div class="field" data-folders=${this.chosen.length}>
+      <sp-field-label id="guest-folders" size="m">Folders</sp-field-label>
+      <div class="folders">
+        ${this.dropped ? html`<p role="status" data-dropped>The folders you chose were removed because they belong to ${labelText(this.dropped)}.</p>` : nothing}
+        ${
+          this.chosen.length
+            ? html`<ul aria-labelledby="guest-folders">${this.chosen.map(
+                (folder) => html`<li data-path=${folder.path}>
+                  <span class="two"><span>${name(baseOf(folder.path))}</span><span data-amount>${chosenLine(folder)}</span></span>
+                  <swc-action-button size="s" quiet data-action="drop-folder" accessible-label=${`Remove ${shownLabel(baseOf(folder.path))}`} ?disabled=${this.pending} @click=${() => this.#drop(folder)}>Remove</swc-action-button>
+                </li>`
+              )}</ul>`
+            : nothing
+        }
+        <swc-button size="s" variant="secondary" fill-style="outline" data-action="choose-folder" ?disabled=${this.pending} @click=${() => this.#choose()}>Add a folder</swc-button>
+      </div>
+      <sp-help-text size="m">Optional. Your guest gets a copy of each folder you add.</sp-help-text>
+    </div>`;
+  }
+
+  #started(): TemplateResult | typeof nothing {
+    if (!this.shared.length) return nothing;
+    return html`<div class="share folders" data-shared>
+      <h3 id="shared-folders">Folders</h3>
+      <ul aria-labelledby="shared-folders">${this.shared.map(
+        ({ folder, state, why }) => html`<li data-path=${folder.path} data-state=${state}>
+          <span class="two"><span>${name(baseOf(folder.path))}</span><span data-amount>${chosenLine(folder)}</span></span>
+          ${state === 'failed' ? html`<swc-button size="s" variant="secondary" fill-style="outline" data-action="share-folder-again" accessible-label=${`Try again with ${shownLabel(baseOf(folder.path))}`} ?disabled=${this.#sharing} @click=${() => this.#again(folder)}>Try again</swc-button>` : html`<span class="muted" role="status">${state === 'started' ? 'Copying started' : state === 'sending' ? busy('Starting the copy') : 'Waiting'}</span>`}
+          ${state === 'failed' ? problemFact(said(why), 'folder') : nothing}
+        </li>`
+      )}</ul>
     </div>`;
   }
 
@@ -413,6 +575,7 @@ export class SliccGuestInvite extends LitElement {
         </div>
         ${this.#gate('messages', 'Their messages', this.messages)}
         ${this.#gate('tools', 'Their tool calls', this.tools)}
+        ${this.#folders()}
       </div>
       ${this.#fromInvite ? html`<p id="from-invite" class="from-invite" aria-live="polite" aria-atomic="true" data-from-invite>They see everything from now on, including what your commands print. ${labelText(cone.name)} still knows what came before, so they can ask about it. To keep that apart, start a new conversation first.</p>` : nothing}
       ${this.error ? html`<p class="problem" role="alert" data-error="guest"><swc-icon-alert-triangle size="s" aria-hidden="true"></swc-icon-alert-triangle><span>${this.error}</span></p>` : nothing}
@@ -430,18 +593,20 @@ export class SliccGuestInvite extends LitElement {
         </swc-action-button>
       </div>
       <p class="once" data-once>This link is shown only once. Copy it now.</p>
+      ${this.#started()}
       ${this.uncopied ? html`<p class="problem" role="alert" data-error="guest-copy"><swc-icon-alert-triangle size="s" aria-hidden="true"></swc-icon-alert-triangle><span>Couldn’t copy. Select the link and copy it.</span></p>` : nothing}
-      <swc-button slot="button" variant="accent" data-action="done-guest" @click=${() => this.#dialog.close()}>Done</swc-button>`;
+      <swc-button slot="button" variant="accent" data-action="done-guest" ?disabled=${this.#sharing} @click=${() => this.#dialog.close()}>Done</swc-button>`;
   }
 
   render(): TemplateResult {
-    return html`<dialog aria-labelledby="title" aria-describedby=${this.#fromInvite ? 'from-invite' : nothing} data-guest-invite=${this.url ? 'link' : 'form'} @cancel=${this.#cancel} @close=${this.#closed}>
-      <sp-alert-dialog variant="confirmation">${this.url ? this.#link() : this.#form()}</sp-alert-dialog>
+    return html`<dialog aria-labelledby="title" aria-describedby=${this.#fromInvite && !this.steps.open ? 'from-invite' : nothing} data-guest-invite=${this.url ? 'link' : 'form'} @keydown=${this.#escape} @cancel=${this.#cancel} @close=${this.#closed}>
+      <sp-alert-dialog variant="confirmation">${this.steps.open ? this.steps.render() : this.url ? this.#link() : this.#form()}</sp-alert-dialog>
     </dialog>`;
   }
 }
 
 export interface InviteOptions {
+  model?: SliccModel;
   port: GuestPort;
   agents: readonly Agent[];
   active: string;
@@ -453,6 +618,7 @@ export function invite(options: InviteOptions): Promise<GuestSeat | null> {
   const element = document.createElement('slicc-guest-invite') as SliccGuestInvite;
   const cones = guestCones(options.agents);
   const active = activeCone(options.agents, options.active);
+  element.model = options.model ?? null;
   element.port = options.port;
   element.cones = cones;
   element.cone = cones.some((cone) => cone.id === active) ? active : (cones[0]?.id ?? '');

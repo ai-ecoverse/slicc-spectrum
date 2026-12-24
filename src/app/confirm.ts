@@ -6,9 +6,15 @@ import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
 
 export type ConfirmVariant = 'destructive' | 'confirmation';
 
+export interface ConfirmItem {
+  text: string;
+  note?: string;
+}
+
 export interface ConfirmOptions {
   title: string;
   body: string;
+  items?: readonly ConfirmItem[];
   action: string;
   variant?: ConfirmVariant;
   cancel?: string;
@@ -115,9 +121,17 @@ const alertStyles = css`
 export const dialogStyles = [dialogFrame, alertStyles];
 
 export class SliccConfirm extends LitElement {
-  static properties = { heading: {}, body: {}, action: {}, variant: {}, cancel: {} };
+  static properties = {
+    heading: {},
+    body: {},
+    items: { attribute: false },
+    action: {},
+    variant: {},
+    cancel: {},
+  };
   declare heading: string;
   declare body: string;
+  declare items: readonly ConfirmItem[];
   declare action: string;
   declare variant: ConfirmVariant;
   declare cancel: string;
@@ -128,12 +142,42 @@ export class SliccConfirm extends LitElement {
     super();
     this.heading = '';
     this.body = '';
+    this.items = [];
     this.action = '';
     this.variant = 'destructive';
     this.cancel = 'Cancel';
   }
 
-  static styles = dialogStyles;
+  static styles = [
+    ...dialogStyles,
+    css`
+      .items {
+        display: flex;
+        flex-direction: column;
+        gap: var(--swc-spacing-100);
+        box-sizing: border-box;
+        max-block-size: 40dvh;
+        margin: var(--swc-spacing-200) 0 0;
+        padding: var(--swc-spacing-200);
+        border-radius: var(--swc-corner-radius-medium-default);
+        background: var(--swc-background-layer-1-color);
+        font-size: var(--swc-font-size-100);
+        list-style: none;
+        overflow-y: auto;
+        overflow-wrap: anywhere;
+        overscroll-behavior: contain;
+      }
+      .items:focus-visible {
+        outline: var(--swc-focus-indicator-thickness) solid var(--swc-focus-indicator-color);
+        outline-offset: calc(-1 * var(--swc-focus-indicator-thickness));
+      }
+      .items .note {
+        display: block;
+        font-size: var(--swc-font-size-75);
+        color: var(--swc-neutral-subdued-content-color-default);
+      }
+    `,
+  ];
 
   get result(): Promise<boolean> {
     return this.#result.promise;
@@ -166,6 +210,14 @@ export class SliccConfirm extends LitElement {
       <sp-alert-dialog variant=${this.variant}>
         <h2 id="title" slot="heading">${this.heading}</h2>
         <p id="body">${this.body}</p>
+        ${
+          this.items.length
+            ? html`<ul class="items" tabindex="0" aria-label="Files">${this.items.map(
+                ({ text, note }) =>
+                  html`<li>${text}${note ? html`<span class="note">${note}</span>` : nothing}</li>`
+              )}</ul>`
+            : nothing
+        }
         <swc-button slot="button" variant="secondary" fill-style="outline" data-cancel @click=${() => this.#dialog.close()}>${this.cancel}</swc-button>
         <swc-button
           slot="button"
@@ -184,6 +236,7 @@ export function confirm(options: ConfirmOptions): Promise<boolean> {
   const element = document.createElement('slicc-confirm') as SliccConfirm;
   element.heading = options.title;
   element.body = options.body;
+  element.items = options.items ?? [];
   element.action = options.action;
   element.variant = options.variant ?? 'destructive';
   element.cancel = options.cancel ?? 'Cancel';
