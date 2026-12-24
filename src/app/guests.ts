@@ -477,6 +477,7 @@ export class SliccGuestInvite extends LitElement {
           throw error;
         }
         this.#mark(folder, { folder: next, state: 'started', why: '' });
+        if (this.#trying === folder) this.steps.arrived(folder.picked);
       },
       closed: () => {
         this.#trying = null;

@@ -1320,6 +1320,90 @@ test('a late answer about one folder doesn’t close the preview of another', as
   assert.deepEqual(page.errors, []);
 });
 
+for (const [name, sent] of [
+  ['are open again', false],
+  ['send the folder once more', true],
+]) {
+  test(`an earlier second try that works after all also ends the steps when they ${name}`, async (t) => {
+    const page = await start(t);
+    await holdAdds(page);
+    await fromInvite(page);
+    await add(page, '/work/a');
+    await minuteTakes(page, 900);
+    await click(page, 'invite', '[data-action=create-guest-link]');
+    await shown(page, 'invite', '[data-state=failed]');
+    await click(page, 'invite', '[data-action=share-folder-again]');
+    await send(page, 'invite');
+    await shown(page, 'invite', '[data-error=send]');
+    await click(page, 'invite', '[data-action=share-back]');
+    await click(page, 'invite', '[data-action=share-folder-again]');
+    await shown(page, 'invite', '[data-count]');
+    if (sent) {
+      await send(page, 'invite');
+      await page.until(() => window.adding.length === 3);
+    }
+    await answer(page, 1);
+    if (sent) await answer(page, 2, 'reject', 'The guest already has this folder.');
+    await page.within(5000, () => !!window.at('invite', '[data-state=started]'));
+    assert.deepEqual(await rows(page), [['/work/a', 'started', null]]);
+    assert.equal((await calls(page, 'add')).length, sent ? 3 : 2);
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test('a preview has no limit: it can be left while it is checked, and shows whenever it comes', async (t) => {
+  const page = await start(t);
+  await page.evaluate(() => {
+    window.checks = [];
+    return window.use({
+      preview: () => {
+        const next = window.later();
+        window.checks.push(next);
+        return next.promise;
+      },
+    });
+  });
+  await minuteTakes(page, 50);
+  await pickFromRow(page);
+  await shown(page, 'share', '[data-wait]');
+  const waiting = async () => {
+    await wait(300);
+    assert.equal(
+      await text(page, 'share', '[data-wait]'),
+      'Checking what’s in the folder. This can take a while.'
+    );
+    assert.equal(await page.evaluate(() => !!window.at('share', '[data-error]')), false);
+  };
+  await waiting();
+  await click(page, 'share', '[data-action=share-back]');
+  await pick(page, 'share', '/work/b');
+  await shown(page, 'share', '[data-wait]');
+  await waiting();
+  await page.evaluate(() => {
+    window.checks[1].resolve({ path: '/work/b', refused: 'It took too long. Pick a smaller one.' });
+    return true;
+  });
+  await shown(page, 'share', '[data-error=share]');
+  assert.equal(
+    await text(page, 'share', '[data-error=share]'),
+    'It took too long. Pick a smaller one.'
+  );
+  await click(page, 'share', '[data-action=share-again]');
+  await shown(page, 'share', '[data-wait]');
+  await waiting();
+  await page.evaluate(() => {
+    window.checks[2].resolve(window.preview({ path: '/work/b', files: 2 }));
+    return true;
+  });
+  await shown(page, 'share', '[data-count="2"]');
+  await click(page, 'share', '[data-action=share-back]');
+  await pick(page, 'share', '/work/a');
+  await shown(page, 'share', '[data-wait]');
+  await page.press('Escape');
+  await gone(page, 'share');
+  assert.deepEqual(page.errors, []);
+});
+
 const holdMints = (page) =>
   page.evaluate(() => {
     window.minting = [];
