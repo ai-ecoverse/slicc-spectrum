@@ -627,6 +627,10 @@ export class DummyGuestFiles extends Emitter<GuestFoldersEvents> implements Gues
     this.#announce();
   }
 
+  shares(): boolean {
+    return true;
+  }
+
   async offered(agentId: string): Promise<readonly string[]> {
     this.calls.push({ method: 'offered', id: agentId, items: [] });
     await this.#clock.sleep(4);
