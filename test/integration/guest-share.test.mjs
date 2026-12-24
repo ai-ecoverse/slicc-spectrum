@@ -252,10 +252,7 @@ for (const missing of parts) {
       return true;
     }, missing);
     await shown(page, 'list', '[data-folder=f2]');
-    assert.deepEqual(
-      await texts(page, 'list', '.copy swc-button'),
-      left ? ['Take back', 'Cancel'] : []
-    );
+    assert.deepEqual(await texts(page, 'list', '.copy swc-button'), left ? ['Take back'] : []);
     await network(page);
     assert.equal(
       await page.evaluate(() => window.all('net', '[data-action=share-folder]').length),
@@ -1074,6 +1071,37 @@ test('a folder being copied says how far it is, and Cancel takes it back without
   await shown(page, 'list', '[data-error=group]');
   assert.equal(await text(page, 'list', '[data-error=group]'), 'That didn’t work.');
   await shown(page, 'list', '[data-action=cancel-copy]:not([pending])');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a folder being copied can be cancelled only when copies can be updated too', async (t) => {
+  const page = await start(t);
+  const seen = [];
+  for (const without of [['update'], []]) {
+    await page.evaluate((without) => {
+      window.use(
+        {},
+        [
+          window.folder({ state: 'copying', progress: { done: 1, total: 4 } }),
+          window.folder({ id: 'f2', state: 'failed' }),
+          window.folder({ id: without.length ? 'f3' : 'f4' }),
+        ],
+        without
+      );
+      window.app.show('guest-files');
+      return true;
+    }, without);
+    await shown(page, 'list', `[data-folder=${without.length ? 'f3' : 'f4'}]`);
+    seen.push([
+      await text(page, 'list', '[data-folder=f1] [data-line]'),
+      await texts(page, 'list', '[data-folder=f1] swc-button'),
+      await texts(page, 'list', '[data-folder=f2] swc-button'),
+    ]);
+  }
+  assert.deepEqual(seen, [
+    ['Copying the folder: 25%.', [], ['Take back']],
+    ['Copying the folder: 25%.', ['Cancel'], ['Take back']],
+  ]);
   assert.deepEqual(page.errors, []);
 });
 

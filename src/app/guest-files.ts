@@ -512,10 +512,12 @@ export class SliccGuestFiles extends ModelElement {
     if (path === null || !copyPort(this.model)) return nothing;
     const taking = this.taking.has(id);
     const at = shownLabel(baseOf(path));
+    const whole = !!sharePort(this.model);
+    if (state === 'copying' && !whole) return nothing;
     if (state === 'copying')
       return html`<div class="copy"><swc-button size="s" variant="secondary" fill-style="outline" data-action="cancel-copy" accessible-label=${`Cancel the copy of ${at}`} ?pending=${taking} @click=${() => this.#takeBack(folder, false)}>Cancel</swc-button></div>`;
     if (state !== 'ready' && state !== 'failed') return nothing;
-    const updates = state === 'ready' && !!sharePort(this.model);
+    const updates = state === 'ready' && whole;
     return html`<div class="copy">
       ${updates ? html`<swc-button size="s" variant="secondary" fill-style="outline" data-action="update-copy" accessible-label=${`Update the copy of ${at}`} ?disabled=${taking} @click=${() => updateCopy(this.model as SliccModel, folder)}>Update the copy</swc-button>` : nothing}
       <swc-button size="s" variant="secondary" fill-style="outline" data-action="take-back" accessible-label=${`Take back the copy of ${at}`} ?pending=${taking} @click=${() => this.#takeBack(folder, true)}>Take back</swc-button>
