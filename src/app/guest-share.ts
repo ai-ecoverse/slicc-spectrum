@@ -326,6 +326,10 @@ export class ShareSteps implements ReactiveController {
     );
   }
 
+  stop(): void {
+    this.#close(false);
+  }
+
   back(): void {
     if (this.sending) return;
     if (this.picked === null || this.#options?.start !== undefined) this.#close(false);

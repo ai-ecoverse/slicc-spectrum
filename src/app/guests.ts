@@ -10,7 +10,14 @@ import '@spectrum-web-components/menu/sp-menu-item.js';
 import '@spectrum-web-components/picker/sp-picker.js';
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
-import type { Agent, GuestGate, GuestPort, GuestSeat, SliccModel } from '../model/types.ts';
+import type {
+  Agent,
+  GuestDraft,
+  GuestGate,
+  GuestPort,
+  GuestSeat,
+  SliccModel,
+} from '../model/types.ts';
 import { controlStyles, labelText } from './command-display.ts';
 import { dialogStyles, focused, focusField, themeOf } from './confirm.ts';
 import { failure } from './files.ts';
@@ -138,6 +145,21 @@ export interface Shared {
   why: string;
 }
 
+const patience = 60_000;
+
+export const silentLine = 'SLICC didn’t answer. Try again.';
+
+class Silent extends Error {}
+
+function answered<T>(going: Promise<T>): Promise<T> {
+  const { promise, resolve, reject } = Promise.withResolvers<T>();
+  const timer = setTimeout(() => reject(new Silent(silentLine)), patience);
+  void going.then(resolve, reject).then(() => clearTimeout(timer));
+  return promise;
+}
+
+type Minted = Awaited<ReturnType<GuestPort['mint']>>;
+
 export function pendingLabel(count: number): string {
   return `${count} waiting for review`;
 }
@@ -180,6 +202,8 @@ export class SliccGuestInvite extends LitElement {
   trigger: HTMLElement | null = null;
   readonly #result = Promise.withResolvers<GuestSeat | null>();
   #seat: GuestSeat | null = null;
+  #attempt: Promise<GuestSeat | null> | null = null;
+  #trying: Chosen | null = null;
 
   constructor() {
     super();
@@ -385,14 +409,44 @@ export class SliccGuestInvite extends LitElement {
     this.shared = this.shared.map((one) => (one.folder === folder ? { ...one, ...change } : one));
   }
 
+  #failed(folder: Chosen): boolean {
+    return this.shared.some((one) => one.folder === folder && one.state === 'failed');
+  }
+
+  async #add(seat: GuestSeat, row: Chosen, folder: Chosen = row): Promise<void> {
+    const started = () => this.#mark(row, { folder, state: 'started', why: '' });
+    const going = adds(this.model as SliccModel, seat.id, folder.pick);
+    try {
+      await answered(going);
+      started();
+    } catch (error) {
+      if (error instanceof Silent)
+        void going.then(
+          () => {
+            started();
+            if (this.#trying === row && !this.steps.sending) this.steps.stop();
+          },
+          (late) => {
+            if (this.#failed(row)) this.#mark(row, { why: failure(late) });
+          }
+        );
+      throw error;
+    }
+  }
+
   async #share(seat: GuestSeat): Promise<void> {
+    let silent = false;
     for (const { folder } of this.shared) {
+      if (silent) {
+        this.#mark(folder, { state: 'failed', why: silentLine });
+        continue;
+      }
       this.#mark(folder, { state: 'sending' });
       try {
-        await adds(this.model as SliccModel, seat.id, folder.pick);
-        this.#mark(folder, { state: 'started' });
+        await this.#add(seat, folder);
       } catch (error) {
         this.#mark(folder, { state: 'failed', why: failure(error) });
+        silent = error instanceof Silent;
       }
     }
   }
@@ -403,20 +457,27 @@ export class SliccGuestInvite extends LitElement {
 
   #again(folder: Chosen): void {
     const model = this.model as SliccModel;
-    const { id, agentId } = this.#seat as GuestSeat;
+    const seat = this.#seat as GuestSeat;
+    this.#trying = folder;
     this.steps.start({
       model,
-      agentId,
+      agentId: seat.agentId,
       guest: this.#guest,
       title: '',
       action: 'Share copy',
       nested: true,
       start: folder.picked,
       send: async (next) => {
-        await adds(model, id, next.pick);
-        this.#mark(folder, { folder: next, state: 'started', why: '' });
+        try {
+          await this.#add(seat, folder, next);
+        } catch (error) {
+          if (this.#failed(folder)) throw error;
+        }
       },
-      closed: () => this.#focus('[data-action=done-guest]'),
+      closed: () => {
+        this.#trying = null;
+        this.#focus('[data-action=done-guest]');
+      },
     });
   }
 
@@ -448,22 +509,48 @@ export class SliccGuestInvite extends LitElement {
     this.#settle();
     const ms = (guestExpiries.find(([key]) => key === this.expiry) as (typeof guestExpiries)[0])[2];
     this.pending = true;
+    this.#attempt = this.#mint(this.#current.id, {
+      label,
+      expiresAt: Date.now() + ms,
+      gates: { messages: this.messages, tools: this.tools },
+    });
+    const seat = await this.#attempt;
+    if (seat) await this.#share(seat);
+  }
+
+  async #mint(agentId: string, draft: GuestDraft): Promise<GuestSeat | null> {
+    const going = (this.port as GuestPort).mint(agentId, draft);
     try {
-      const { seat, url } = await (this.port as GuestPort).mint(this.#current.id, {
-        label,
-        expiresAt: Date.now() + ms,
-        gates: { messages: this.messages, tools: this.tools },
-      });
-      this.#seat = seat;
-      this.url = url;
-      this.shared = this.chosen.map((folder) => ({ folder, state: 'waiting', why: '' }));
-      this.pending = false;
-      this.#focus('[data-action=copy-guest-url]');
-      await this.#share(seat);
+      const made = await answered(going);
+      this.#show(made, 'waiting');
+      return made.seat;
     } catch (error) {
       this.pending = false;
       this.error = failure(error);
+      if (error instanceof Silent)
+        void going.then(
+          (made) => this.#late(made),
+          () => {}
+        );
+      return null;
     }
+  }
+
+  #show({ seat, url }: Minted, state: Shared['state'], why = ''): void {
+    this.#seat = seat;
+    this.url = url;
+    this.error = '';
+    this.shared = this.chosen.map((folder) => ({ folder, state, why }));
+    this.pending = false;
+    this.#focus('[data-action=copy-guest-url]');
+  }
+
+  async #late(made: Minted): Promise<void> {
+    while (this.pending) await this.#attempt;
+    if (!this.isConnected || this.url) return;
+    if (this.steps.open) this.steps.stop();
+    if (made.seat.agentId !== this.#current.id) this.chosen = [];
+    this.#show(made, 'failed', silentLine);
   }
 
   async copy(): Promise<void> {
