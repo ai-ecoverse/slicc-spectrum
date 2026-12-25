@@ -1733,6 +1733,35 @@ test('package rows link their release or npm page, show what’s new after the c
   assert.deepEqual(page.errors, []);
 });
 
+test('a project set links its release notes or nothing, while runtimes and ordinary packages keep the npm page', async (t) => {
+  const page = await packagesPage(t, 'mixed');
+  const links = (id) =>
+    page.evaluate(
+      (id) => [...window.pkg(id).querySelectorAll('a')].map((a) => [a.dataset.action, a.href]),
+      id
+    );
+  const npm = [['npm-page', 'https://www.npmjs.com/package/@harbor/biome-wasm']];
+  const url = 'https://github.com/harbor-demo/tide-tools/releases/tag/v1.4.0';
+  assert.equal(await page.evaluate(() => window.row('tides').version), '1.4.0');
+  assert.deepEqual(await links('tides'), []);
+  assert.deepEqual(await links('biome'), npm);
+  await page.evaluate(async (url) => {
+    const port = window.model.updates;
+    const changes = {
+      tides: { releases: [{ version: '1.4.0', url }] },
+      biome: { kind: 'runtime', label: 'Biome runtime' },
+    };
+    const items = port.packages().map((item) => ({ ...item, ...changes[item.id] }));
+    port.packages = () => items;
+    port.emit('packages', items);
+    await window.$('slicc-app', 'slicc-dock', 'slicc-updates').updateComplete;
+  }, url);
+  assert.equal(await page.evaluate(() => window.pkg('biome', 'h3').textContent), 'Biome runtime');
+  assert.deepEqual(await links('tides'), [['release-notes', url]]);
+  assert.deepEqual(await links('biome'), npm);
+  assert.deepEqual(page.errors, []);
+});
+
 test('a package installed elsewhere shows as installed where it lives, never offers Install, and updates in place', async (t) => {
   const page = await installing(t);
   const row = await page.evaluate(async () => {

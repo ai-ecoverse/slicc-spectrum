@@ -1447,7 +1447,8 @@ export class SliccUpdates extends ModelElement {
       (item.offered !== null && item.offered !== item.version)
     )
       return nothing;
-    return this.#releaseLink(item.label, item.version, item.releases, item.package);
+    const npm = item.kind === 'project' ? undefined : item.package;
+    return this.#releaseLink(item.label, item.version, item.releases, npm);
   }
 
   #packageProgress(item: PackageItem): TemplateResult | typeof nothing {
