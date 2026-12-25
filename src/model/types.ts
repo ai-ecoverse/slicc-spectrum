@@ -966,6 +966,7 @@ export interface PackageInstall {
 
 export interface PackageItem {
   id: string;
+  kind?: 'project' | 'runtime';
   package: string;
   label: string;
   description: string;

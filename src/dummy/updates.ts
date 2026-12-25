@@ -368,6 +368,7 @@ function fromNpm(items: readonly PackageItem[]): PackageItem[] {
 
 function unknown(items: readonly PackageItem[], registry: 'checking' | 'unreachable') {
   return items.map((item): PackageItem => {
+    if (item.kind === 'project') return item;
     const installed = item.version !== null;
     return {
       id: item.id,
@@ -446,6 +447,21 @@ export function packageFixtures(scenario: PackageScenario): readonly PackageItem
       '24.8.0',
       7_900_000
     ),
+    {
+      ...offer(
+        'tides',
+        'Tide data tools',
+        'Tide tables, charts and harmonics for Python.',
+        [],
+        '1.4.0',
+        61_000_000
+      ),
+      kind: 'project',
+      package: 'harbor-tide-tools',
+      state: 'installed',
+      version: '1.4.0',
+      actions: ['remove'],
+    },
   ];
   const at = (id: string) => items.findIndex((item) => item.id === id);
   const patch = (id: string, change: Partial<PackageItem>) => {
