@@ -2111,19 +2111,33 @@ const fields = (page) =>
       const { left, top, right, bottom } = window.at('invite', selector).getBoundingClientRect();
       return { left, top, right, bottom };
     };
-    return { cone: box('#guest-cone'), expiry: box('#guest-expiry'), name: box('#guest-name') };
+    return {
+      name: box('#guest-name'),
+      cone: box('#guest-cone'),
+      expiry: box('#guest-expiry'),
+      messages: box('#guest-messages'),
+      tools: box('#guest-tools'),
+    };
   });
 
-const oneColumn = ({ cone, expiry, name }) => {
-  assert.ok(expiry.top >= cone.bottom, 'Link expires is below Cone');
-  for (const field of [cone, expiry]) {
+const beside = (left, right) => left.top === right.top && right.left > left.right;
+
+const oneColumn = ({ name, ...others }) => {
+  let above = name;
+  for (const field of Object.values(others)) {
+    assert.ok(field.top >= above.bottom);
+    above = field;
     assert.ok(Math.abs(field.left - name.left) < 1);
     assert.ok(Math.abs(field.right - name.right) < 1);
   }
 };
 
-test('at 1280 × 800 the invite opens with its whole help text and Add a folder in view', async (t) => {
+test('at 1280 × 800 the invite opens with everything in view, down to what a guest will see', async (t) => {
   const page = await start(t, { guests: 'work' });
+  await page.evaluate(() => {
+    window.model.guests.fromInvite = () => true;
+    return true;
+  });
   await openInvite(page);
   assert.equal(
     await page.evaluate(() => window.at('invite', '[data-action=guest-work]').checked),
@@ -2134,18 +2148,38 @@ test('at 1280 × 800 the invite opens with its whole help text and Add a folder 
     const frame = content.getBoundingClientRect();
     return {
       scrolled: content.scrollTop,
-      hidden: ['#guest-work-text', '#guest-folders', '[data-action=choose-folder]'].filter(
-        (selector) => {
-          const box = window.at('invite', selector).getBoundingClientRect();
-          return box.height === 0 || box.top < frame.top || box.bottom > frame.bottom;
-        }
-      ),
+      hidden: [
+        '#guest-name',
+        '#guest-work-text',
+        '#guest-folders',
+        '[data-action=choose-folder]',
+        '[data-from-invite]',
+      ].filter((selector) => {
+        const box = window.at('invite', selector).getBoundingClientRect();
+        return box.height === 0 || box.top < frame.top || box.bottom > frame.bottom;
+      }),
     };
   });
   assert.deepEqual(view, { scrolled: 0, hidden: [] });
-  const { cone, expiry } = await fields(page);
-  assert.equal(cone.top, expiry.top);
-  assert.ok(expiry.left > cone.right, 'Link expires is beside Cone');
+  const { cone, expiry, messages, tools } = await fields(page);
+  assert.ok(beside(cone, expiry), 'Link expires is beside Cone');
+  assert.ok(beside(messages, tools), 'Their tool calls is beside Their messages');
+  assert.deepEqual(page.errors, []);
+});
+
+test('side by side, the review lists have room for their longest option', async (t) => {
+  const page = await start(t, { guests: 'work' });
+  await openInvite(page);
+  const automaticCheckDecides = 164;
+  const { messages, tools } = await fields(page);
+  assert.ok(beside(messages, tools));
+  for (const id of ['guest-messages', 'guest-tools'])
+    assert.ok(
+      (await page.evaluate(
+        (id) => window.at('invite', `#${id}`).shadowRoot.querySelector('#label').clientWidth,
+        id
+      )) >= automaticCheckDecides
+    );
   assert.deepEqual(page.errors, []);
 });
 

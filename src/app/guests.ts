@@ -238,6 +238,12 @@ export class SliccGuestInvite extends LitElement {
     controlStyles,
     ...shareStyles,
     css`
+      sp-alert-dialog {
+        --mod-alert-dialog-max-width: min(
+          calc(var(--swc-alert-dialog-maximum-width) + var(--swc-spacing-600)),
+          calc(100vw - 2 * var(--swc-spacing-300))
+        );
+      }
       .fields,
       .link,
       .from-invite,
@@ -254,9 +260,10 @@ export class SliccGuestInvite extends LitElement {
       }
       .pair {
         display: grid;
+        align-items: start;
         gap: inherit;
       }
-      @container (min-width: 380px) {
+      @container (min-width: 432px) {
         .pair {
           grid-template-columns: repeat(2, minmax(0, 1fr));
         }
@@ -724,8 +731,10 @@ export class SliccGuestInvite extends LitElement {
             </sp-picker>
           </div>
         </div>
-        ${this.#gate('messages', 'Their messages', this.messages)}
-        ${this.#gate('tools', toolsLabel(this.#free), this.tools)}
+        <div class="pair">
+          ${this.#gate('messages', 'Their messages', this.messages)}
+          ${this.#gate('tools', toolsLabel(this.#free), this.tools)}
+        </div>
         ${this.#own()}
         ${this.#folders()}
       </div>
