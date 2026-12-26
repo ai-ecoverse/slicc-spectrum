@@ -2100,7 +2100,8 @@ async function openInvite(page) {
       !!dialog &&
       dialog.getAnimations().length === 0 &&
       dialog.getBoundingClientRect().right <= innerWidth &&
-      root.activeElement?.id === 'guest-name'
+      root.activeElement?.id === 'guest-name' &&
+      root.querySelector('#guest-tools').shadowRoot.querySelector('#label')?.clientWidth > 0
     );
   });
 }
