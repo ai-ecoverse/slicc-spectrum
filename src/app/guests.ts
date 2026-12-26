@@ -249,10 +249,20 @@ export class SliccGuestInvite extends LitElement {
         display: grid;
         gap: var(--swc-spacing-300);
         padding: var(--swc-spacing-75);
+        container-type: inline-size;
+        --mod-helptext-bottom-to-text: 0;
+      }
+      .pair {
+        display: grid;
+        gap: inherit;
+      }
+      @container (min-width: 380px) {
+        .pair {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
       }
       .field {
         display: grid;
-        gap: var(--swc-spacing-75);
         min-width: 0;
       }
       .own sp-switch {
@@ -690,27 +700,29 @@ export class SliccGuestInvite extends LitElement {
     return html`<h2 id="title" slot="heading">Invite a guest</h2>
       <div class="fields">
         <div class="field">
-          <sp-field-label for="guest-cone" size="m">Cone</sp-field-label>
-          <sp-picker id="guest-cone" size="m" label="Cone" data-action="guest-cone" .value=${live(cone.id)} ?disabled=${this.pending} @change=${this.#setCone}>
-            ${this.cones.map((item) => html`<sp-menu-item value=${item.id}>${item.name}</sp-menu-item>`)}
-          </sp-picker>
-        </div>
-        <div class="field">
           <sp-field-label id="guest-name-label" size="m" @click=${focusField}>Name</sp-field-label>
           <swc-text-field id="guest-name" size="m" data-action="guest-name" autocomplete="off" accessible-labelledby="guest-name-label" .value=${live(this.label)} field-status=${this.pending ? 'readonly' : this.problem ? 'invalid' : nothing} @input=${this.#input} @keydown=${this.#key}>
             <span slot="description">Shown to you and in the cone, never set by the guest.</span>
             ${this.problem ? html`<span slot="error-text">${this.problem}</span>` : nothing}
           </swc-text-field>
         </div>
-        <div class="field">
-          <sp-field-label for="guest-expiry" size="m">Link expires</sp-field-label>
-          <sp-picker id="guest-expiry" size="m" label="Link expires" data-action="guest-expiry" .value=${live(this.expiry)} ?disabled=${this.pending} @change=${(
-            event: Event
-          ) => {
-            this.expiry = this.#pick(event);
-          }}>
-            ${guestExpiries.map(([key, label]) => html`<sp-menu-item value=${key}>${label}</sp-menu-item>`)}
-          </sp-picker>
+        <div class="pair">
+          <div class="field">
+            <sp-field-label for="guest-cone" size="m">Cone</sp-field-label>
+            <sp-picker id="guest-cone" size="m" label="Cone" data-action="guest-cone" .value=${live(cone.id)} ?disabled=${this.pending} @change=${this.#setCone}>
+              ${this.cones.map((item) => html`<sp-menu-item value=${item.id}>${item.name}</sp-menu-item>`)}
+            </sp-picker>
+          </div>
+          <div class="field">
+            <sp-field-label for="guest-expiry" size="m">Link expires</sp-field-label>
+            <sp-picker id="guest-expiry" size="m" label="Link expires" data-action="guest-expiry" .value=${live(this.expiry)} ?disabled=${this.pending} @change=${(
+              event: Event
+            ) => {
+              this.expiry = this.#pick(event);
+            }}>
+              ${guestExpiries.map(([key, label]) => html`<sp-menu-item value=${key}>${label}</sp-menu-item>`)}
+            </sp-picker>
+          </div>
         </div>
         ${this.#gate('messages', 'Their messages', this.messages)}
         ${this.#gate('tools', toolsLabel(this.#free), this.tools)}
