@@ -2089,3 +2089,228 @@ for (const forced of ['none', 'active']) {
     assert.deepEqual(page.errors, []);
   });
 }
+
+async function openInvite(page) {
+  await network(page);
+  await click(page, 'net', '[data-action=invite-guest]');
+  await page.until(() => {
+    const root = window.root.invite();
+    const dialog = root?.querySelector('dialog[open]');
+    return (
+      !!dialog &&
+      dialog.getAnimations().length === 0 &&
+      dialog.getBoundingClientRect().right <= innerWidth &&
+      root.activeElement?.id === 'guest-name' &&
+      root.querySelector('#guest-tools').shadowRoot.querySelector('#label')?.clientWidth > 0
+    );
+  });
+}
+
+const fields = (page) =>
+  page.evaluate(() => {
+    const box = (selector) => {
+      const { left, top, right, bottom } = window.at('invite', selector).getBoundingClientRect();
+      return { left, top, right, bottom };
+    };
+    return {
+      name: box('#guest-name'),
+      cone: box('#guest-cone'),
+      expiry: box('#guest-expiry'),
+      messages: box('#guest-messages'),
+      tools: box('#guest-tools'),
+    };
+  });
+
+const beside = (left, right) => left.top === right.top && right.left > left.right;
+
+const oneColumn = ({ name, ...others }) => {
+  let above = name;
+  for (const field of Object.values(others)) {
+    assert.ok(field.top >= above.bottom);
+    above = field;
+    assert.ok(Math.abs(field.left - name.left) < 1);
+    assert.ok(Math.abs(field.right - name.right) < 1);
+  }
+};
+
+test('at 1280 × 800 the invite opens with everything in view, down to what a guest will see', async (t) => {
+  const page = await start(t, { guests: 'work' });
+  await page.evaluate(() => {
+    window.model.guests.fromInvite = () => true;
+    return true;
+  });
+  await openInvite(page);
+  assert.equal(
+    await page.evaluate(() => window.at('invite', '[data-action=guest-work]').checked),
+    true
+  );
+  const view = await page.evaluate(() => {
+    const content = window.at('invite', 'sp-alert-dialog').shadowRoot.querySelector('.content');
+    const frame = content.getBoundingClientRect();
+    return {
+      scrolled: content.scrollTop,
+      hidden: [
+        '#guest-name',
+        '#guest-work-text',
+        '#guest-folders',
+        '[data-action=choose-folder]',
+        '[data-from-invite]',
+      ].filter((selector) => {
+        const box = window.at('invite', selector).getBoundingClientRect();
+        return box.height === 0 || box.top < frame.top || box.bottom > frame.bottom;
+      }),
+    };
+  });
+  assert.deepEqual(view, { scrolled: 0, hidden: [] });
+  const { cone, expiry, messages, tools } = await fields(page);
+  assert.ok(beside(cone, expiry), 'Link expires is beside Cone');
+  assert.ok(beside(messages, tools), 'Their tool calls is beside Their messages');
+  assert.deepEqual(page.errors, []);
+});
+
+test('side by side, the review lists have room for their longest option', async (t) => {
+  const page = await start(t, { guests: 'work' });
+  await openInvite(page);
+  const automaticCheckDecides = 164;
+  const { messages, tools } = await fields(page);
+  assert.ok(beside(messages, tools));
+  for (const id of ['guest-messages', 'guest-tools'])
+    assert.ok(
+      (await page.evaluate(
+        (id) => window.at('invite', `#${id}`).shadowRoot.querySelector('#label').clientWidth,
+        id
+      )) >= automaticCheckDecides
+    );
+  assert.deepEqual(page.errors, []);
+});
+
+test('the invite has one column at 420', async (t) => {
+  const page = await start(t, { guests: 'work' }, { width: 420, height: 860 });
+  await page.until(() => window.app.screen === 'phone');
+  await openInvite(page);
+  oneColumn(await fields(page));
+  assert.deepEqual(page.errors, []);
+});
+
+test('the invite has one column in a narrow dialog on a wide screen', async (t) => {
+  const page = await start(t, { guests: 'work' });
+  await openInvite(page);
+  await page.evaluate(() => {
+    window
+      .at('invite', 'sp-alert-dialog')
+      .style.setProperty('--mod-alert-dialog-max-width', '400px');
+    return true;
+  });
+  await page.until(
+    () => window.at('invite', 'dialog').getBoundingClientRect().width <= 400 && innerWidth === 1280
+  );
+  oneColumn(await fields(page));
+  assert.deepEqual(page.errors, []);
+});
+
+test('Tab goes through the invite in the order it shows', async (t) => {
+  const page = await start(t, { guests: 'work' });
+  await openInvite(page);
+  const visited = [];
+  for (let step = 0; step < 9; step++) {
+    visited.push(await page.evaluate(() => window.root.invite().activeElement?.dataset.action));
+    await page.press('Tab');
+  }
+  assert.deepEqual(visited, [
+    'guest-name',
+    'guest-cone',
+    'guest-expiry',
+    'guest-messages',
+    'guest-tools',
+    'guest-work',
+    'choose-folder',
+    'cancel-guest',
+    'create-guest-link',
+  ]);
+  const spots = await page.evaluate(
+    (visited) =>
+      visited.map((action) => {
+        const { left, top } = window
+          .at('invite', `[data-action=${action}]`)
+          .getBoundingClientRect();
+        return [Math.round(top), Math.round(left)];
+      }),
+    visited
+  );
+  assert.deepEqual(
+    spots,
+    spots.toSorted((a, b) => a[0] - b[0] || a[1] - b[1])
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('a very long cone name is cut in the invite and widens nothing', async (t) => {
+  const page = await start(t, { guests: 'work' });
+  await openInvite(page);
+  const width = () => window.at('invite', 'dialog').getBoundingClientRect().width;
+  const before = { width: await page.evaluate(width), ...(await fields(page)) };
+  await click(page, 'invite', '[data-action=cancel-guest]');
+  await gone(page, 'invite');
+  await page.evaluate(() => {
+    const list = window.model.agent.list.bind(window.model.agent);
+    window.model.agent.list = () =>
+      list().map((agent) =>
+        agent.id === 'cone-sliccy' ? { ...agent, name: 'harbor-forecast-'.repeat(12) } : agent
+      );
+    return true;
+  });
+  await openInvite(page);
+  await page.until(() =>
+    window.at('invite', '#guest-cone').shadowRoot.textContent.includes('harbor-forecast-')
+  );
+  assert.deepEqual({ width: await page.evaluate(width), ...(await fields(page)) }, before);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const label = window.at('invite', '#guest-cone').shadowRoot.querySelector('#label');
+      return [getComputedStyle(label).textOverflow, label.scrollWidth > label.clientWidth];
+    }),
+    ['ellipsis', true]
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+test('the lists of Cone and Link expires open at their own field', async (t) => {
+  const page = await start(t, { guests: 'work' });
+  await openInvite(page);
+  for (const id of ['guest-cone', 'guest-expiry']) {
+    await page.evaluate((id) => {
+      window.opened = false;
+      window.at('invite', `#${id}`).addEventListener(
+        'sp-opened',
+        () => {
+          window.opened = true;
+        },
+        { once: true }
+      );
+      return true;
+    }, id);
+    await press(page, (id) => window.at('invite', `#${id}`), id);
+    await page.until(() => window.opened);
+    await page.until((id) => {
+      const picker = window.at('invite', `#${id}`);
+      const items = [...picker.querySelectorAll('sp-menu-item')].map((item) =>
+        item.getBoundingClientRect()
+      );
+      const field = picker.getBoundingClientRect();
+      return (
+        picker.open &&
+        items.length > 0 &&
+        items.every(
+          ({ width, left, right }) => width > 0 && left < field.right && right > field.left
+        ) &&
+        Math.abs(items[0].top - field.bottom) < 32
+      );
+    }, id);
+    await press(page, (id) => window.at('invite', `#${id} sp-menu-item:nth-of-type(2)`), id);
+    await page.until((id) => {
+      const picker = window.at('invite', `#${id}`);
+      return !picker.open && picker.value === picker.querySelectorAll('sp-menu-item')[1].value;
+    }, id);
+  }
+  assert.deepEqual(page.errors, []);
+});
