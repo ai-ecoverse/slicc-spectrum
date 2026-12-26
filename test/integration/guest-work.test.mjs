@@ -9,9 +9,11 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const words = 'Work in their own folder without asking me';
 const silent = 'SLICC didn’t answer. Try again.';
 const right =
-  'Commands and changes there run right away. They can’t reach your files, the internet or your browser.';
+  'Commands and changes there run right away, but can’t reach your files, the internet or your browser.';
 const always =
-  'Nothing gets into your folders until you accept it. Reading one of your files always asks you first. For everything else, “Their other tool calls” applies. The guest’s work uses your model.';
+  'Reading one of your files always asks you first, and nothing gets into your folders until you accept it.';
+const other =
+  'What you chose under “Their tool calls” also applies to commands and changes in their own folder.';
 
 async function start(t, query = {}, { width = 1280, height = 900 } = {}) {
   const page = await chrome.page(t);
@@ -294,22 +296,21 @@ test('the invite preselects it when it is offered, and sends only what is on', a
 
   await openInvite(page);
   await click(page, 'invite', '[data-action=guest-work]');
-  const other = always.replace('Their other tool calls', 'Their tool calls');
   await choiceIs(page, {
     on: false,
     disabled: false,
     tools: 'Their tool calls',
-    text: `${right} ${other}`,
+    text: other,
   });
   await click(page, 'invite', '[data-action=guest-work]');
   await choiceIs(page, { on: true, tools: 'Their other tool calls', text: `${right} ${always}` });
   await click(page, 'invite', '[data-action=guest-work]');
-  await choiceIs(page, { on: false, text: `${right} ${other}` });
+  await choiceIs(page, { on: false, text: other });
   assert.deepEqual(await create(page), { has: false, work: null });
   assert.deepEqual(page.errors, []);
 });
 
-test('a note replaces what the invite says about commands, as plain text', async (t) => {
+test('a note replaces what the invite says about commands while the choice is on, as plain text', async (t) => {
   const page = await start(t);
   const note = 'Only <b>commands</b> ask\u202e here.';
   await use(page, { state: 'offered', note }, [['a', asks]]);
@@ -321,6 +322,10 @@ test('a note replaces what the invite says about commands, as plain text', async
   assert.ok(now.text.endsWith(always), now.text);
   assert.ok(!now.text.includes(right) && !now.text.includes('\u202e'), now.text);
   assert.equal(await page.evaluate(() => !!window.at('invite', '#guest-work-text b')), false);
+  await click(page, 'invite', '[data-action=guest-work]');
+  await choiceIs(page, { on: false, text: other });
+  await click(page, 'invite', '[data-action=guest-work]');
+  await choiceIs(page, { on: true, text: now.text });
   assert.deepEqual(await create(page), { has: true, work: 'free' });
   assert.deepEqual(page.errors, []);
 });
@@ -381,18 +386,28 @@ test('each guest shows the owner’s choice and what holds it up', async (t) => 
     ['again', held(true)],
     ['held', held(false)],
     ['truthy', { state: 'held', why: 'Something stopped.', again: 1 }],
+    ['silent', { state: 'held', again: false }],
     ['odd', { state: 'paused' }],
     ['old', null],
   ]);
   await network(page, 'old');
   const base = { on: true, disabled: false, pending: false, text: null, again: false, error: null };
-  const why = 'Something stopped.';
+  const why = 'Paused. Something stopped.';
   assert.deepEqual(await row(page, 'free'), base);
   assert.deepEqual(await row(page, 'note'), { ...base, text: 'Only <i>commands</i> ask.' });
   assert.deepEqual(await row(page, 'asks'), { ...base, on: false });
   assert.deepEqual(await row(page, 'again'), { ...base, text: why, again: true });
   assert.deepEqual(await row(page, 'held'), { ...base, text: why });
   assert.deepEqual(await row(page, 'truthy'), { ...base, text: why });
+  assert.deepEqual(await row(page, 'silent'), { ...base, text: 'Paused.' });
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const paused = window.at('net', '[data-seat=held] [data-work-text] strong');
+      const weight = (node) => Number(getComputedStyle(node).fontWeight);
+      return [paused?.textContent, weight(paused) > weight(paused.parentElement)];
+    }),
+    ['Paused.', true]
+  );
   assert.equal(await row(page, 'odd'), null);
   assert.equal(await row(page, 'old'), null);
 
@@ -525,7 +540,7 @@ test('the switches work with the keyboard and say whose they are and what they d
   assert.deepEqual(await control(page, inner('b')), [
     'switch',
     `${words}: Guest b`,
-    'Something stopped.',
+    'Paused. Something stopped.',
   ]);
   const button =
     "window.at('net', '[data-seat=b] [data-action=guest-work-again]').shadowRoot.querySelector('button')";
