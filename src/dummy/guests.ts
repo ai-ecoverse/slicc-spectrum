@@ -45,8 +45,7 @@ export const guestsWorkOff = 'Work without asking is turned off in this demo.';
 export const guestsWorkStopped =
   'A program of this guest stopped early, so each step needs approval again.';
 
-export const guestsWorkHeld =
-  'Work without asking is paused in this demo, so each step needs approval.';
+export const guestsWorkHeld = 'This demo can’t do it right now, so each step needs approval.';
 
 const working = (scenario: GuestsScenario): boolean =>
   scenario === 'work' || scenario === 'work-note' || scenario === 'work-off';

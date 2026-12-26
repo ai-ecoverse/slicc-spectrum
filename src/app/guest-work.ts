@@ -22,13 +22,15 @@ import { said, shownLabel } from './hidden-text.ts';
 export const workLabel = 'Work in their own folder without asking me';
 
 const right =
-  'Commands and changes there run right away. They can’t reach your files, the internet or your browser.';
+  'Commands and changes there run right away, but can’t reach your files, the internet or your browser.';
+
+const always =
+  'Reading one of your files always asks you first, and nothing gets into your folders until you accept it.';
 
 export const toolsLabel = (free: boolean): string =>
   free ? 'Their other tool calls' : 'Their tool calls';
 
-const always = (free: boolean): string =>
-  `Nothing gets into your folders until you accept it. Reading one of your files always asks you first. For everything else, “${toolsLabel(free)}” applies. The guest’s work uses your model.`;
+const other = `What you chose under “${toolsLabel(false)}” also applies to commands and changes in their own folder.`;
 
 export interface OfferView {
   state: 'offered' | 'off';
@@ -49,8 +51,10 @@ export function workOffer(port: GuestPort | null | undefined): OfferView | null 
   }
 }
 
-export const offerText = (offer: OfferView, free: boolean): string =>
-  offer.state === 'off' ? offer.text : `${offer.text || right} ${always(free)}`;
+export function offerText(offer: OfferView, free: boolean): string {
+  if (offer.state === 'off') return offer.text;
+  return free ? `${offer.text || right} ${always}` : other;
+}
 
 export interface WorkView {
   state: 'free' | 'asks' | 'held';
@@ -91,6 +95,10 @@ export const guestWorkStyles = css`
     display: flex;
     align-items: center;
     gap: var(--swc-spacing-100);
+  }
+  .guest-work strong {
+    color: var(--swc-neutral-content-color-default);
+    font-weight: var(--swc-bold-font-weight);
   }
   @container (max-width: 480px) {
     .device > .guest-work {
@@ -177,6 +185,7 @@ export class GuestWorkSwitches implements ReactiveController {
     const on = work.state !== 'asks';
     const off = !on && offer.state === 'off';
     const words = off ? offer.text : work.text;
+    const paused = work.state === 'held';
     const ask = this.#asks.get(seat.id);
     const pending = ask?.pending === true;
     return html`<div class="guest-work" data-guest-work=${seat.id} data-state=${work.state}>
@@ -189,7 +198,7 @@ export class GuestWorkSwitches implements ReactiveController {
         }}>${workLabel}<span class="sr">: ${shownLabel(seat.label)}</span></sp-switch>
         ${pending && !ask.again ? html`<swc-progress-circle size="s" indeterminate label="Saving" data-pending></swc-progress-circle>` : nothing}
       </div>
-      ${words ? html`<p class="muted" data-work-text>${said(words)}</p>` : nothing}
+      ${paused || words ? html`<p class="muted" data-work-text>${paused ? html`<strong>Paused.</strong>` : nothing}${said(paused && words ? ` ${words}` : words)}</p>` : nothing}
       ${work.again ? html`<swc-button size="s" variant="secondary" fill-style="outline" data-action="guest-work-again" accessible-label=${`Go on without asking: ${shownLabel(seat.label)}`} ?pending=${pending && ask.again} ?disabled=${pending && !ask.again} @click=${() => this.#set(port, seat.id, 'free', true)}>Go on without asking</swc-button>` : nothing}
       ${ask?.error ? html`<div class="error" role="alert" data-error="guest-work"><swc-icon-alert-triangle size="s" aria-hidden="true"></swc-icon-alert-triangle><span>${said(ask.error)}</span></div>` : nothing}
     </div>`;
