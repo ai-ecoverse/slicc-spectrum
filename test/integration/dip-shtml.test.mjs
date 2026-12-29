@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import corpus from '@ai-ecoverse/slicc-spectrum/dip-fences.json' with { type: 'json' };
 import { launch } from './chrome.mjs';
+import { click, reach, reachPastPage } from './frame-click.mjs';
 
 const chrome = await launch();
 after(() => chrome.close());
@@ -110,21 +111,10 @@ async function loaded(page, id, index = 0) {
   );
 }
 
-async function click(page, spot) {
-  for (const type of ['mousePressed', 'mouseReleased'])
-    await page.send('Input.dispatchMouseEvent', {
-      type,
-      x: spot.x,
-      y: spot.y,
-      button: 'left',
-      clickCount: 1,
-    });
-}
-
 async function press(page, id, index, selector) {
   await page.evaluate(
     (id, index) => {
-      window.dip(id, index).scrollIntoView({ block: 'center' });
+      window.frame(id, index).scrollIntoView({ block: 'center' });
       return true;
     },
     id,
@@ -146,7 +136,12 @@ async function press(page, id, index, selector) {
       const inner = await window.probe(
         id,
         index,
-        `const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        `const target = document.querySelector(${JSON.stringify(selector)});
+        window.reached = false;
+        target.addEventListener('mousemove', () => {
+          window.reached = true;
+        });
+        const rect = target.getBoundingClientRect();
         return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };`
       );
       const rect = window.frame(id, index).getBoundingClientRect();
@@ -155,6 +150,9 @@ async function press(page, id, index, selector) {
     id,
     index,
     selector
+  );
+  await reach(page, spot, () =>
+    page.evaluate((id, index) => window.probe(id, index, 'return window.reached'), id, index)
   );
   await click(page, spot);
 }
@@ -403,14 +401,8 @@ test('the dummy agent answers "dip" with a card whose button licks the cone on a
     return { x: rect.right - 50, y: rect.bottom - 31, title: frame.title };
   });
   assert.equal(spot.title, 'Dip');
-  for (const type of ['mousePressed', 'mouseReleased'])
-    await page.send('Input.dispatchMouseEvent', {
-      type,
-      x: spot.x,
-      y: spot.y,
-      button: 'left',
-      clickCount: 1,
-    });
+  await reachPastPage(page, spot);
+  await click(page, spot);
   await page.until(() => window.licks().length === 1);
   assert.deepEqual(await page.evaluate(() => window.licks()), [
     ['sprinkle', 'ttl', { minutes: 30 }],
@@ -880,7 +872,7 @@ test('every case of the shared fence corpus renders the dips the agent accepts',
 
 test('a click in a sprinkle panel gives a dip nothing to lick with', async (t) => {
   const page = await open(t);
-  await page.evaluate(() => {
+  await page.evaluate((html) => {
     const list = window.model.sprinkles.list.bind(window.model.sprinkles);
     window.model.sprinkles.list = () => [
       ...list(),
@@ -890,34 +882,53 @@ test('a click in a sprinkle panel gives a dip nothing to lick with', async (t) =
         title: 'Tap probe',
         icon: 'hand',
         agentId: 'cone-sliccy',
-        html: '<button id="b" style="width:100%;height:160px">Tap</button>',
+        html,
       },
     ];
     window.model.sprinkles.emit('sprinkles', window.model.sprinkles.list());
     window.app.show('sprinkle:tap-probe');
-    window.sprinkleFrame = () =>
-      window
-        .$('slicc-app', 'slicc-dock')
-        .content('sprinkle:tap-probe')
-        ?.shadowRoot?.querySelector('iframe');
+    const frame = window.frame;
+    window.frame = (id, index) =>
+      id === 'tap-probe'
+        ? window
+            .$('slicc-app', 'slicc-dock')
+            .content('sprinkle:tap-probe')
+            ?.shadowRoot?.querySelector('iframe')
+        : frame(id, index);
     return true;
-  });
+  }, `<button id="b" style="width:100%;height:160px">Tap</button>${probe}`);
   await page.evaluate(
     (text) => window.post('dip-m', [text]),
     fence(`<p id="t">Harbor</p>${probe}`)
   );
   await loaded(page, 'dip-m');
+  await loaded(page, 'tap-probe');
   await page.until(() => {
-    const rect = window.sprinkleFrame()?.getBoundingClientRect();
-    return !!rect && rect.width > 0 && rect.height > 100;
+    const rect = window.frame('tap-probe').getBoundingClientRect();
+    return rect.width > 0 && rect.height > 100;
   });
-  const spot = await page.evaluate(() => {
-    const rect = window.sprinkleFrame().getBoundingClientRect();
-    const dip = window.frame('dip-m').getBoundingClientRect();
-    return { x: rect.x + 40, y: rect.y + 40, chat: dip.width > 0 && dip.height > 0 };
-  });
-  assert.equal(spot.chat, true);
-  await click(page, spot);
+  await page.evaluate(() =>
+    window.probe(
+      'tap-probe',
+      0,
+      `window.clicks = [];
+      document.getElementById('b').addEventListener('click', (event) => {
+        window.clicks.push([event.isTrusted, navigator.userActivation.isActive]);
+      });`
+    )
+  );
+  assert.equal(
+    await page.evaluate(() => {
+      const dip = window.frame('dip-m').getBoundingClientRect();
+      return dip.width > 0 && dip.height > 0;
+    }),
+    true
+  );
+  await press(page, 'tap-probe', 0, '#b');
+  assert.deepEqual(
+    await page.evaluate(() => window.probe('tap-probe', 0, 'return window.clicks')),
+    [[true, true]]
+  );
   assert.equal(await page.evaluate(() => navigator.userActivation.isActive), true);
   await page.evaluate(() => window.probe('dip-m', 0, "slicc.lick('sprinkle')"));
   await page.evaluate(() => window.probe('dip-m', 0, 'return 1'));
