@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { launch } from './chrome.mjs';
+import { click, reach, reachPastPage } from './frame-click.mjs';
 
 const chrome = await launch();
 after(() => chrome.close());
@@ -158,17 +159,6 @@ async function loaded(page, which) {
   }, which);
 }
 
-async function click(page, spot) {
-  for (const type of ['mousePressed', 'mouseReleased'])
-    await page.send('Input.dispatchMouseEvent', {
-      type,
-      x: spot.x,
-      y: spot.y,
-      button: 'left',
-      clickCount: 1,
-    });
-}
-
 async function steady(page, which) {
   await page.until((which) => {
     const rect = window.frameOf(which).getBoundingClientRect();
@@ -185,7 +175,12 @@ async function press(page, which, selector) {
     async (which, selector) => {
       const inner = await window.probe(
         which,
-        `const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        `const target = document.querySelector(${JSON.stringify(selector)});
+        window.reached = false;
+        target.addEventListener('mousemove', () => {
+          window.reached = true;
+        });
+        const rect = target.getBoundingClientRect();
         return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };`
       );
       const rect = window.frameOf(which).getBoundingClientRect();
@@ -193,6 +188,9 @@ async function press(page, which, selector) {
     },
     which,
     selector
+  );
+  await reach(page, spot, () =>
+    page.evaluate((which) => window.probe(which, 'return window.reached'), which)
   );
   await click(page, spot);
 }
@@ -995,6 +993,7 @@ test('the dummy asks where to deploy in the composer, asks again before producti
     const rect = window.frameOf('composer').getBoundingClientRect();
     return { x: rect.x + rect.width / 2, y: rect.bottom - 30 };
   });
+  await reachPastPage(page, at);
   await click(page, at);
   await page.until(() => window.composer('.dip-title')?.textContent === 'Deploy to production?');
   await page.until(() => window.frameOf('composer')?.getBoundingClientRect().height > 80);
@@ -1004,6 +1003,7 @@ test('the dummy asks where to deploy in the composer, asks again before producti
     const rect = window.frameOf('composer').getBoundingClientRect();
     return { x: rect.x + 90, y: rect.bottom - 26 };
   });
+  await reachPastPage(page, ship);
   await click(page, ship);
   await page.until(() =>
     window.model.agent
