@@ -14,6 +14,7 @@ import { followPage, terminalsAllowed, watchOnly } from './follow.ts';
 import { defaultFontBase, defaultVariableFont, installFonts } from './fonts.ts';
 import { deleteCone } from './freezer.ts';
 import { waitingFiles } from './guest-files-view.ts';
+import { agentLabel } from './hidden-text.ts';
 import { keep } from './keep.ts';
 import { settleModels } from './models.ts';
 import { agentTitle, untitled, watchTitles } from './names.ts';
@@ -1372,7 +1373,7 @@ export class SliccApp extends ThemedElement {
               ? html`${keyed(
                   cones.map((agent) => agent.id).join(' '),
                   html`<sp-picker size="s" label="Agent" value=${this.#cone()} @change=${this.#pick}>
-            ${cones.map((agent) => html`<sp-menu-item value=${agent.id}>${agent.name}<span slot="description">${agentTitle(this.model as SliccModel, agent) || untitled}</span></sp-menu-item>`)}
+            ${cones.map((agent) => html`<sp-menu-item value=${agent.id}>${agentLabel(agent.name)}<span slot="description">${agentTitle(this.model as SliccModel, agent) || untitled}</span></sp-menu-item>`)}
             ${
               this.#creatable()
                 ? html`<sp-menu-divider></sp-menu-divider><sp-menu-item value=${newCone} data-action="new-cone"><swc-icon-add slot="icon"></swc-icon-add>New cone</sp-menu-item>`

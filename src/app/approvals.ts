@@ -25,6 +25,7 @@ import { ModelElement, resolveColor } from './base.ts';
 import { Arming, Ends, end, endCss, layout, toScroll, Watched } from './command.ts';
 import { commandText, controlStyles } from './command-display.ts';
 import { dialogStyles, focused } from './confirm.ts';
+import { agentLabel, shownName } from './hidden-text.ts';
 import { size } from './messages.ts';
 import { prompt } from './secrets.ts';
 import { shellWord, type ValueDetail, valueConfig } from './vault.ts';
@@ -63,17 +64,22 @@ export function alwaysHint(approval: SudoApproval): string {
     : `Always allow lets ${approval.requester.name} run exactly this command with sudo without asking again.`;
 }
 
+const agentOf = (approval: { agentName?: string }, none: string): string =>
+  agentLabel(approval.agentName ?? none);
+
 export function guestAlwaysHint(approval: GuestMessageApproval | GuestToolApproval): string {
-  const agent = approval.agentName ?? 'this cone';
+  const agent = agentOf(approval, 'this cone');
+  const guest = agentLabel(approval.requester.name);
   return approval.kind === 'guest-message'
-    ? `Always allow lets ${approval.requester.name} send messages to ${agent} without asking again.`
-    : `Always allow lets ${agent} run exactly this ${approval.tool} call for ${approval.requester.name} without asking again.`;
+    ? `Always allow lets ${guest} send messages to ${agent} without asking again.`
+    : `Always allow lets ${agent} run exactly this ${approval.tool} call for ${guest} without asking again.`;
 }
 
 export function guestAsking(approval: GuestMessageApproval | GuestToolApproval): string {
+  const guest = agentLabel(approval.requester.name);
   return approval.kind === 'guest-message'
-    ? `${approval.requester.name} wants to send this to ${approval.agentName ?? 'this cone'}:`
-    : `${approval.agentName ?? 'This cone'} wants to run ${approval.tool} for ${approval.requester.name}:`;
+    ? `${guest} wants to send this to ${agentOf(approval, 'this cone')}:`
+    : `${agentOf(approval, 'This cone')} wants to run ${approval.tool} for ${guest}:`;
 }
 
 export function trayTitle(approval: TrayApproval): string {
@@ -83,7 +89,7 @@ export function trayTitle(approval: TrayApproval): string {
 }
 
 export function trayAsking(approval: TrayApproval): string {
-  const { name } = approval.requester;
+  const name = agentLabel(approval.requester.name);
   if (approval.op === 'url')
     return `${name} wants this SLICC’s join URL. Anyone with it can ask to link to this SLICC.`;
   if (approval.op === 'rotate')
@@ -133,7 +139,7 @@ export function captureAlwaysHint(approval: CaptureApproval): string {
   const [, acts] = captureAct(approval.detail);
   const picker =
     approval.detail.what === 'screen' ? ' You still choose what to share each time.' : '';
-  return `Always allow lets ${approval.agentName ?? 'this cone'} ${acts} for ${approval.requester.name} without asking again.${picker}`;
+  return `Always allow lets ${agentOf(approval, 'this cone')} ${acts} for ${agentLabel(approval.requester.name)} without asking again.${picker}`;
 }
 
 export const extensionLabels = Object.freeze({
@@ -391,16 +397,17 @@ export function truncated(approval: Approval): boolean {
 function hintOf(approval: Approval): string | Array<string | TemplateResult> {
   if (approval.kind === 'capture') return captureAlwaysHint(approval);
   return approval.kind === 'sudo'
-    ? commandText(alwaysHint(approval), false)
+    ? shownName(alwaysHint(approval))
     : guestAlwaysHint(approval as GuestMessageApproval | GuestToolApproval);
 }
 
 const tooLong = 'This request is too long to show in full, so it can’t be allowed.';
 
 export function guestWaiting(approval: GuestMessageApproval | GuestToolApproval): string {
+  const guest = agentLabel(approval.requester.name);
   return approval.kind === 'guest-message'
-    ? `${approval.requester.name}'s message to ${approval.agentName ?? 'this cone'} waits for the owner's approval.`
-    : `${approval.agentName ?? 'This cone'} wants to run ${approval.tool} for ${approval.requester.name}, which waits for the owner's approval.`;
+    ? `${guest}'s message to ${agentOf(approval, 'this cone')} waits for the owner's approval.`
+    : `${agentOf(approval, 'This cone')} wants to run ${approval.tool} for ${guest}, which waits for the owner's approval.`;
 }
 
 export const levels: Record<ApprovalLevel, { name: string; label: string }> = {
@@ -1242,17 +1249,17 @@ export class SliccApprovals extends ModelElement {
       return html`<p id="asking">${commandText(approval.body, false)}</p>
         ${approval.here ? nothing : html`<p class="where" data-where>${commandText(clickWhere(approval), false)}</p>`}`;
     if (approval.kind === 'capture')
-      return html`<p id="asking">${commandText(captureAsking(approval), false)}</p>
+      return html`<p id="asking">${shownName(captureAsking(approval))}</p>
         <div class="guest" data-capture>${commandText(captureLine(approval), false)}</div>`;
     if (approval.kind === 'extension') return extensionRequest(extensionView(approval));
     if (approval.kind === 'sudo')
-      return html`<p id="asking">${commandText(asking(approval), false)}:</p>
+      return html`<p id="asking">${shownName(asking(approval))}:</p>
         ${this.#command(approval, pending)}`;
     if (approval.kind === 'guest-tool')
       return html`<p id="asking">${guestAsking(approval)}</p>
         ${this.#command(approval, pending)}`;
     if (approval.kind === 'secret')
-      return html`<p id="asking">${commandText(secretAsking(approval), false)}:</p>
+      return html`<p id="asking">${shownName(secretAsking(approval))}:</p>
         ${this.#command(approval, pending)}
         <p class="cwd">In ${commandText(approval.process.cwd, false)}</p>
         ${approval.prompt ? html`<div class="prompt" data-prompt><span class="from">From the agent, not checked by SLICC:</span><span class="said">${commandText(prompt(approval.prompt))}</span></div>` : nothing}

@@ -30,10 +30,10 @@ export function withTitle(name: string, title: string): string {
   return `${name} (${short(title) || untitled.toLowerCase()})`;
 }
 
-export function coneLabel(model: SliccModel, agent: Agent): string {
+export function coneLabel(model: SliccModel, agent: Agent, name = agent.name): string {
   const cones = model.agent.list().filter((other) => other.kind === 'cone');
-  if (agent.kind !== 'cone' || !twinned(agent.name, agent.id, cones)) return agent.name;
-  return withTitle(agent.name, agentTitle(model, agent));
+  if (agent.kind !== 'cone' || !twinned(agent.name, agent.id, cones)) return name;
+  return withTitle(name, agentTitle(model, agent));
 }
 
 export function watchTitles(model: SliccModel, update: () => void): () => void {

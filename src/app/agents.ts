@@ -12,6 +12,7 @@ import { ModelElement, percent, shared, statusLabel, statusMark } from './base.t
 import { confirm, prompt } from './confirm.ts';
 import { onWatch, watchOnly } from './follow.ts';
 import { deleteCone } from './freezer.ts';
+import { agentLabel } from './hidden-text.ts';
 import { meterVariant } from './monitor.ts';
 import { agentTitle, coneLabel, untitled, watchTitles } from './names.ts';
 import { ViewScroll, ViewSet, ViewState } from './view-state.ts';
@@ -492,7 +493,7 @@ export class SliccAgents extends ModelElement {
     const port = this.model?.agent;
     if (!port?.drop) return;
     const ok = await confirm({
-      title: `Drop scoop ${agent.name}?`,
+      title: `Drop scoop ${agentLabel(agent.name)}?`,
       body: 'It stops, and its working folder is deleted. Its conversation and reports are kept. You can’t undo this.',
       action: 'Drop',
       variant: 'destructive',
@@ -505,7 +506,10 @@ export class SliccAgents extends ModelElement {
       await port.drop(agent.id);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.errors = { ...this.errors, [agent.id]: `Couldn’t drop ${agent.name}: ${message}` };
+      this.errors = {
+        ...this.errors,
+        [agent.id]: `Couldn’t drop ${agentLabel(agent.name)}: ${message}`,
+      };
       return;
     }
     const current = port.active();
@@ -519,7 +523,7 @@ export class SliccAgents extends ModelElement {
   #dropButton(agent: Agent, selected: boolean): TemplateResult | typeof nothing {
     if (!this.#droppable(agent)) return nothing;
     const id = `drop-${agent.id}`;
-    const label = `Drop scoop ${agent.name}`;
+    const label = `Drop scoop ${agentLabel(agent.name)}`;
     return html`<span class="drop-cell"
         ><swc-action-button
           id=${id}
@@ -541,7 +545,7 @@ export class SliccAgents extends ModelElement {
   #deleteButton(agent: Agent, selected: boolean): TemplateResult | typeof nothing {
     if (!this.#deletable(agent)) return nothing;
     const id = `delete-${agent.id}`;
-    const label = `Delete cone ${coneLabel(this.model as SliccModel, agent)}`;
+    const label = `Delete cone ${coneLabel(this.model as SliccModel, agent, agentLabel(agent.name))}`;
     return html`<span class="drop-cell"
         ><swc-action-button
           id=${id}
@@ -606,11 +610,12 @@ export class SliccAgents extends ModelElement {
     const current = agent.id === anchor;
     const error = this.errors[agent.id];
     const model = this.model as SliccModel;
+    const name = agentLabel(agent.name);
     const title = agentTitle(model, agent);
     const scoops = this.#scoops(agent);
     const open = this.#expanded.has(agent.id);
     const unread = selected ? 0 : agent.unread;
-    const label = `${coneLabel(model, agent)}: ${statusLabel[agent.status]}, ${percent(agent.contextFill)} context${
+    const label = `${coneLabel(model, agent, name)}: ${statusLabel[agent.status]}, ${percent(agent.contextFill)} context${
       unread ? `, ${unread} unread` : ''
     }${error ? `. ${error}` : ''}`;
     const summary = scoopSummary(scoops);
@@ -633,7 +638,7 @@ export class SliccAgents extends ModelElement {
       ${this.#disclosure(agent, scoops, open)}
       <div class="head">
         ${this.#lead(agent, unread)}
-        <span class="name">${agent.name}</span>
+        <span class="name">${name}</span>
       </div>
       ${
         fillShown(agent.contextFill)

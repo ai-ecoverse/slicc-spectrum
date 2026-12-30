@@ -25,6 +25,7 @@ import {
 } from './approvals.ts';
 import { ModelElement } from './base.ts';
 import { commandText } from './command-display.ts';
+import { agentLabel, shownName } from './hidden-text.ts';
 import { tabsBanner } from './tabs.ts';
 
 export class SliccNotices extends ModelElement {
@@ -238,7 +239,7 @@ export class SliccNotices extends ModelElement {
         <swc-icon-alert-triangle></swc-icon-alert-triangle>
         <div class="text">
           <span class="title">Waiting for a secret</span>
-          <p>${commandText(secretWaiting(approval), false)}</p>
+          <p>${shownName(secretWaiting(approval))}</p>
           <p>It waits for the owner's answer. Denied automatically at ${deadline(approval.expiresAt)}.</p>
         </div>
       </div>`;
@@ -256,7 +257,7 @@ export class SliccNotices extends ModelElement {
         <swc-icon-alert-triangle></swc-icon-alert-triangle>
         <div class="text">
           <span class="title">Waiting for approval of a guest’s capture</span>
-          <p>${commandText(captureWaiting(approval), false)}</p>
+          <p>${shownName(captureWaiting(approval))}</p>
           <p>${commandText(captureLine(approval), false)}</p>
           <p>Denied automatically at ${deadline(approval.expiresAt)}.</p>
         </div>
@@ -285,7 +286,7 @@ export class SliccNotices extends ModelElement {
       <swc-icon-alert-triangle></swc-icon-alert-triangle>
       <div class="text">
         <span class="title">Waiting for sudo approval</span>
-        <p>${asking(approval)}: <code>${sudo(approval)}</code></p>
+        <p>${agentLabel(asking(approval))}: <code>${sudo(approval)}</code></p>
         <p>It waits for the owner's approval. Denied automatically at ${deadline(approval.expiresAt)}.</p>
       </div>
     </div>`;
