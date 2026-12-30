@@ -2377,6 +2377,86 @@ test('hidden characters in cone and scoop names are marked in the invite, and th
   assert.deepEqual(page.errors, []);
 });
 
+test('emoji in cone and scoop names stay whole in the invite, and a joiner between letters is marked', async (t) => {
+  const page = await start(t, { guests: 'work' });
+  const names = [
+    ['\u{1F469}\u200d\u{1F4BB} dev', '\u{1F469}\u200d\u{1F4BB} dev'],
+    ['\u2764\ufe0f care', '\u2764\ufe0f care'],
+    ['har\u200dbor', 'harU+200Dbor'],
+    ['har\tbor\n', 'har\u2409bor\u240a'],
+  ];
+  await page.evaluate((names) => {
+    const list = window.model.agent.list.bind(window.model.agent);
+    window.model.agent.list = () => {
+      const agents = list();
+      const cone = agents.find((agent) => agent.id === 'cone-harbor');
+      const scoop = agents.find((agent) => agent.kind === 'scoop');
+      return [
+        ...agents,
+        ...names.flatMap(([name], index) => [
+          { ...cone, id: `cone-${index}`, name },
+          { ...scoop, id: `scoop-${index}`, name, parentId: `cone-${index}` },
+        ]),
+      ];
+    };
+    window.option = (id, value) => {
+      const item = [...window.at('invite', id).querySelectorAll('sp-menu-item')].find(
+        (item) => item.getAttribute('value') === value
+      );
+      return (
+        item && [
+          item.itemText.trim(),
+          item.querySelector('[slot=description]')?.textContent.trim() ?? null,
+        ]
+      );
+    };
+    window.picked = (id) =>
+      window.at('invite', id).shadowRoot.querySelector('#label')?.textContent.trim();
+    window.pick = (id, value) => {
+      const picker = window.at('invite', id);
+      picker.value = value;
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    };
+    return true;
+  }, names);
+  await openInvite(page);
+  for (const [index, [name, label]] of names.entries()) {
+    const scoop = `scoop:${name}`;
+    assert.deepEqual(
+      await page.evaluate((id) => window.option('#guest-cone', id), `cone-${index}`),
+      [label, null]
+    );
+    await page.evaluate((id) => window.pick('#guest-cone', id), `cone-${index}`);
+    await page.until((label) => window.picked('#guest-cone') === label, label);
+    await page.until((scoop) => !!window.option('#guest-tools', scoop), scoop);
+    assert.deepEqual(await page.evaluate((scoop) => window.option('#guest-tools', scoop), scoop), [
+      `${label} decides`,
+      `The scoop ${label} decides.`,
+    ]);
+    await page.evaluate((scoop) => {
+      window.pick('#guest-messages', 'cone');
+      return window.pick('#guest-tools', scoop);
+    }, scoop);
+    await page.until(
+      (label) =>
+        window.picked('#guest-messages') === `${label} decides` &&
+        window.picked('#guest-tools') === `${label} decides`,
+      label
+    );
+    const { nodes } = await page.send('Accessibility.getFullAXTree');
+    const spoken = nodes
+      .filter((node) => !node.ignored && node.role?.value === 'button')
+      .map((node) => node.name?.value ?? '');
+    assert.ok(
+      spoken.some((text) => text.startsWith(label) && !text.startsWith(`${label} decides`)),
+      `${label} in ${JSON.stringify(spoken)}`
+    );
+    assert.equal(spoken.filter((text) => text.startsWith(`${label} decides`)).length, 2);
+  }
+  assert.deepEqual(page.errors, []);
+});
+
 test('the lists of Cone and Link expires open at their own field', async (t) => {
   const page = await start(t, { guests: 'work' });
   await openInvite(page);
