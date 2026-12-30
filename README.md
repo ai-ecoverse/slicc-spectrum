@@ -1,5 +1,7 @@
 # slicc-spectrum
 
+![A crystal ball scatters sunlight in many colours over a row of felt buttons and switches](https://raw.githubusercontent.com/ai-ecoverse/slicc-spectrum/main/docs/hero.webp)
+
 SLICC's user interface as web components: a terminal, `<slicc-terminal>`, and the whole app shell, `<slicc-app>`, built with Lit on [Spectrum 2](https://spectrum.adobe.com/) ([Spectrum Web Components](https://opensource.adobe.com/spectrum-web-components/)) and [dockview](https://dockview.dev/), in light and dark, for phones, tablets and desktops.
 
 The UI never talks to the kernel, the agent or the browser itself.
