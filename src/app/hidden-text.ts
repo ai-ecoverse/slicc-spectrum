@@ -26,6 +26,9 @@ function replaceHidden(text: string, replace: (char: string) => string): string 
     .join('');
 }
 
+export const agentLabel = (text: string): string =>
+  replaceHidden(text, shownLabel).replace(/[\n\t]/g, shownLabel);
+
 function* spare(texts: readonly string[]): Generator<string, undefined> {
   const used = new Set(texts.flatMap((text) => text.match(/[\uE000-\uF8FF]/g) ?? []));
   for (let code = 0xe000; code < 0xf900; code++) {

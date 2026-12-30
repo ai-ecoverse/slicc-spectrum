@@ -42,7 +42,7 @@ import {
   workLabel,
   workOffer,
 } from './guest-work.ts';
-import { said, shownLabel } from './hidden-text.ts';
+import { agentLabel, said, shownLabel } from './hidden-text.ts';
 
 const hour = 3_600_000;
 const day = 24 * hour;
@@ -82,8 +82,9 @@ function gateChoice(field: GateField, cone: GuestCone, gate: GuestGate): GateOpt
     return cone.scoops.flatMap((name) => gateChoice(field, cone, `scoop:${name}`));
   if (gate.startsWith('scoop:')) {
     const name = gate.slice(6);
+    const shown = agentLabel(name);
     return cone.scoops.includes(name)
-      ? [{ value: gate, label: `${name} decides`, description: `The scoop ${name} decides.` }]
+      ? [{ value: gate, label: `${shown} decides`, description: `The scoop ${shown} decides.` }]
       : [];
   }
   const choices: Record<string, GateOption> = {
@@ -95,7 +96,7 @@ function gateChoice(field: GateField, cone: GuestCone, gate: GuestGate): GateOpt
     },
     cone: {
       value: 'cone',
-      label: `${cone.name} decides`,
+      label: `${agentLabel(cone.name)} decides`,
       description: 'The shared cone itself decides.',
     },
     off: {
@@ -717,7 +718,7 @@ export class SliccGuestInvite extends LitElement {
           <div class="field">
             <sp-field-label for="guest-cone" size="m">Cone</sp-field-label>
             <sp-picker id="guest-cone" size="m" label="Cone" data-action="guest-cone" .value=${live(cone.id)} ?disabled=${this.pending} @change=${this.#setCone}>
-              ${this.cones.map((item) => html`<sp-menu-item value=${item.id}>${item.name}</sp-menu-item>`)}
+              ${this.cones.map((item) => html`<sp-menu-item value=${item.id}>${agentLabel(item.name)}</sp-menu-item>`)}
             </sp-picker>
           </div>
           <div class="field">
