@@ -31,6 +31,7 @@ import { askingDip, awayOf, DipAway, dipPlaceCss, type PlacedDip, placeKey } fro
 import { placedTools, toolbarAgent } from './dip-toolbar.ts';
 import { dipType } from './dips.ts';
 import { following, onWatch, watchOnly } from './follow.ts';
+import { agentLabel } from './hidden-text.ts';
 import type { PrSend } from './link-card.ts';
 import { LinkHover } from './link-hover.ts';
 import { linkPlanCss, type Unfurl } from './link-plan.ts';
@@ -1350,7 +1351,7 @@ export class SliccChat extends ThemedElement {
     const model = this.model as SliccModel;
     const fill = Math.round(agent.contextFill * 100);
     if (model.seat)
-      return html`<span class="cone" data-seat-cone>${agent.name}</span>${statusLight(agent.status)}`;
+      return html`<span class="cone" data-seat-cone>${agentLabel(agent.name)}</span>${statusLight(agent.status)}`;
     const meter = html`<swc-meter size="s" label-position="side" value=${fill} variant=${meterVariant(fill)}><span slot="label">Context</span></swc-meter>`;
     if (agent.frozen) {
       return html`<swc-badge size="s" variant="informative" subtle>Frozen</swc-badge>

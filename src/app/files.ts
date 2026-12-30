@@ -8,6 +8,7 @@ import { css, html, nothing, type TemplateResult } from 'lit';
 import type { GitStatusEntry, TreeView } from '../components/file-tree.ts';
 import type { Change, FileEntry, FilePort, SliccModel } from '../model/types.ts';
 import { changesOf, ModelElement, shared, ThemedElement } from './base.ts';
+import { agentLabel } from './hidden-text.ts';
 import { search, searchCss } from './search.ts';
 import { ViewState } from './view-state.ts';
 
@@ -38,7 +39,7 @@ export function ancestors(paths: readonly string[]): string[] {
 
 export function agentName(model: SliccModel | null, id: string | null): string {
   if (!id) return 'you';
-  return model?.agent.list().find((agent) => agent.id === id)?.name ?? id;
+  return agentLabel(model?.agent.list().find((agent) => agent.id === id)?.name ?? id);
 }
 
 export function author(model: SliccModel | null, change: Change): string | null {

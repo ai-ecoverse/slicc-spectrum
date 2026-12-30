@@ -48,6 +48,7 @@ import type {
 import { ansi, type Surface } from './ansi.ts';
 import { end } from './command.ts';
 import { type DipPlaces, dipPlace } from './dip-places.ts';
+import { agentLabel } from './hidden-text.ts';
 import { linkPlan, type Unfurl } from './link-plan.ts';
 import { type DipSurface, dipCount, type LinkCard, markdown } from './markdown.ts';
 import { type Copied, signInDetails, signInText } from './sign-in.ts';
@@ -606,20 +607,21 @@ function delegation(
   handlers: Handlers
 ): TemplateResult {
   const model = handlers.model;
-  let target: TemplateResult = html`<code>${entry.scoop}</code>`;
+  const name = agentLabel(entry.scoop);
+  let target: TemplateResult = html`<code>${name}</code>`;
   if (entry.kind === 'sprinkle') {
     const sprinkle = model?.sprinkles
       .list()
       .find((item) => item.id === entry.scoop || item.name === entry.scoop);
     if (sprinkle) {
-      target = html`<swc-action-button size="s" quiet data-action="open-sprinkle" data-target=${sprinkle.id} accessible-label=${`Open the ${entry.scoop} sprinkle`} @click=${() => handlers.show(`sprinkle:${sprinkle.id}`)}>${entry.scoop}</swc-action-button>`;
+      target = html`<swc-action-button size="s" quiet data-action="open-sprinkle" data-target=${sprinkle.id} accessible-label=${`Open the ${name} sprinkle`} @click=${() => handlers.show(`sprinkle:${sprinkle.id}`)}>${name}</swc-action-button>`;
     }
   } else {
     const agent = model?.agent
       .list()
       .find((item) => item.id === entry.scoop || item.name === entry.scoop);
     if (agent) {
-      target = html`<swc-action-button size="s" quiet data-action="open-scoop" data-target=${agent.id} accessible-label=${`Open the ${entry.scoop} chat`} @click=${() => model?.agent.select(agent.id)}>${entry.scoop}</swc-action-button>`;
+      target = html`<swc-action-button size="s" quiet data-action="open-scoop" data-target=${agent.id} accessible-label=${`Open the ${name} chat`} @click=${() => model?.agent.select(agent.id)}>${name}</swc-action-button>`;
     }
   }
   return html`<div class="delegation" data-kind=${entry.kind}><span aria-hidden="true">↳</span><strong>${delegationVerbs[entry.kind]}</strong>${target}<span>${entry.text}</span></div>`;
@@ -765,9 +767,9 @@ export function user(message: UserMessage, stamp = true, seat?: Seat): TemplateR
   const delivered = message.delivered ?? (message.mode === 'steer' ? 'steer' : undefined);
   const agent = message.origin === 'agent';
   const from = sender(message, seat);
-  const name = from ?? 'an agent';
-  const who = agent ? name : from ? `From ${from}` : '';
-  const label = agent ? `Request from ${name}` : from ? `Message from ${from}` : 'Your message';
+  const name = agentLabel(from ?? 'an agent');
+  const who = agent ? name : from ? `From ${name}` : '';
+  const label = agent ? `Request from ${name}` : from ? `Message from ${name}` : 'Your message';
   const remote = agent || (!!message.from && !people.has(message.origin ?? 'user'));
   return html`<swc-conversation-turn type="user" class="message user" accessible-label=${label} data-id=${message.id} data-mode=${message.mode ?? 'send'} data-delivered=${delivered ?? 'run'} data-origin=${message.origin ?? 'user'} data-remote=${remote ? '' : nothing}>
     <div class="bubble">
@@ -841,7 +843,7 @@ export function assistant(
     : '';
   const failed = message.status === 'error';
   const plan = linkPlan(message, handlers.unfurl);
-  return html`<swc-conversation-turn type="system" class="message assistant" accessible-label=${`Reply from ${name}`} aria-description=${usage || nothing} data-id=${message.id} data-status=${message.status}>
+  return html`<swc-conversation-turn type="system" class="message assistant" accessible-label=${`Reply from ${agentLabel(name)}`} aria-description=${usage || nothing} data-id=${message.id} data-status=${message.status}>
     <div class="reply" title=${(!stamp && !model && usage) || nothing}>
       ${
         stamp || model || failed
@@ -1092,6 +1094,7 @@ function decision(message: LickMessage, handlers: Handlers): TemplateResult {
   const at = message.expiresAt;
   const now = Date.now();
   const expired = at !== undefined && at <= now;
+  const asker = agentLabel(message.title);
   const guest = handlers.seat !== undefined;
   const timer = at === undefined || (guest && !expired) ? nothing : askTimer(at, now);
   const settled = expired || guest;
@@ -1101,9 +1104,9 @@ function decision(message: LickMessage, handlers: Handlers): TemplateResult {
   const more = detail
     ? html`<swc-action-button size="s" quiet class="detail" data-action="ask-detail" aria-expanded=${shown ? 'true' : 'false'} accessible-label=${shown ? 'Hide details' : 'Show details'} @click=${() => detail.toggle(message.id)}><swc-icon-chevron-right slot="icon" class="chevron"></swc-icon-chevron-right></swc-action-button>`
     : nothing;
-  return html`<swc-conversation-turn type="system" class="message decision-turn" tabindex="-1" accessible-label=${`Permission request from ${message.title}`} data-id=${message.id} data-pending=${settled ? nothing : ''} data-expired=${expired ? '' : nothing} data-detail=${shown ? '' : nothing} @click=${reveal} @keydown=${reveal}>
+  return html`<swc-conversation-turn type="system" class="message decision-turn" tabindex="-1" accessible-label=${`Permission request from ${asker}`} data-id=${message.id} data-pending=${settled ? nothing : ''} data-expired=${expired ? '' : nothing} data-detail=${shown ? '' : nothing} @click=${reveal} @keydown=${reveal}>
     <div class="decision" data-kind="approval">
-      <div class="decision-head"><span class="who">${message.title}</span>${timer}${more}</div>
+      <div class="decision-head"><span class="who">${asker}</span>${timer}${more}</div>
       <p class="decision-text">${message.text}</p>
       ${command}
       ${expired ? nothing : guest ? hostAnswers : actions}
@@ -1123,7 +1126,7 @@ function scoopLine(message: LickMessage): [string, boolean, string, string] {
   const { icon, label } = lickLook(message.channel);
   const bracket = message.channel === 'scoop-notify' && scoopBracket.exec(message.text);
   if (!bracket) return [message.text, false, icon, label];
-  const name = message.title.replace(/\s*\([^)]*\)$/, '');
+  const name = agentLabel(message.title.replace(/\s*\([^)]*\)$/, ''));
   const word = scoopWords[bracket[1]];
   if (bracket[1] === 'completed') return [`Scoop ${name} ${word}`, false, icon, label];
   return [`Scoop ${name} ${word}`, true, '❌', `Scoop ${word}`];
@@ -1182,7 +1185,7 @@ export function lick(message: LickMessage, handlers: Handlers, stamp = true): Te
     ${message.count && message.count > 1 ? html`<span class="times" title=${`Happened ${message.count} times`}>×${message.count}</span>` : nothing}`;
   const reaction = reactions(message, icon, label, outcome);
   const name = `${severity ? severities[severity].prefix : ''}${label} event`;
-  const byline = html`<div class="meta">${severity ? html`<span class="severity-icon">${severities[severity].icon}</span>` : nothing}<span class="who">${message.title}</span>${stamp ? when(message.createdAt) : unseen(message.createdAt)}${runLink(message, handlers)}</div>`;
+  const byline = html`<div class="meta">${severity ? html`<span class="severity-icon">${severities[severity].icon}</span>` : nothing}<span class="who">${agentLabel(message.title)}</span>${stamp ? when(message.createdAt) : unseen(message.createdAt)}${runLink(message, handlers)}</div>`;
   const body = lickBody(message);
   if (!body && !message.report) {
     return outside(

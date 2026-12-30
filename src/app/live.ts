@@ -3,6 +3,7 @@ import { css, html, nothing, type PropertyValues, type TemplateResult } from 'li
 import { repeat } from 'lit/directives/repeat.js';
 import type { LiveItem, SliccModel } from '../model/types.ts';
 import { ModelElement } from './base.ts';
+import { agentLabel } from './hidden-text.ts';
 
 export function elapsed(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -11,7 +12,7 @@ export function elapsed(ms: number): string {
 
 export function liveLine(item: LiveItem, now: number): string {
   const tail = item.endedAt != null ? 'Ended' : elapsed(now - item.since);
-  return [item.label, item.what, item.asker, tail].filter(Boolean).join(' · ');
+  return [item.label, item.what, agentLabel(item.asker), tail].filter(Boolean).join(' · ');
 }
 
 export class SliccLive extends ModelElement {
@@ -118,7 +119,7 @@ export class SliccLive extends ModelElement {
 
   #chip(item: LiveItem): TemplateResult {
     const ended = item.endedAt != null;
-    const rest = [item.what, item.asker].filter(Boolean).join(' · ');
+    const rest = [item.what, agentLabel(item.asker)].filter(Boolean).join(' · ');
     const stamp = ended ? null : elapsed(this.now - item.since);
     return html`<div class="chip" role="listitem" data-id=${item.id} data-kind=${item.kind} ?data-ended=${ended}>
       <span class="dot" aria-hidden="true"></span>

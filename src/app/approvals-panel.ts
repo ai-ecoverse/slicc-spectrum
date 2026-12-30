@@ -54,7 +54,7 @@ import { Arming, Ends, end, endCss, layout, toScroll, Watched } from './command.
 import { commandText, controlStyles } from './command-display.ts';
 import { dialogStyles } from './confirm.ts';
 import { errorCss, panelCss, request } from './files.ts';
-import { shownName } from './hidden-text.ts';
+import { shownAgent, shownName } from './hidden-text.ts';
 
 export type ApprovalFilter = 'open' | 'decided' | 'timed-out';
 
@@ -186,8 +186,11 @@ export function canStopRun(run: ApprovalRun | undefined, port: ApprovalsPort | u
   return !!port?.stopRun && (run?.state === 'running' || hasSurvivors(run));
 }
 
-export function runSentence(approval: SudoApproval): string {
-  return `Runs as ${approval.target ?? 'root'} now, without a terminal or input. ${approval.requester.name} will be told when it starts and when it ends.`;
+export function runSentence(approval: SudoApproval): Array<string | TemplateResult> {
+  return [
+    ...shownName(`Runs as ${approval.target ?? 'root'} now, without a terminal or input. `),
+    ...shownAgent(`${approval.requester.name} will be told when it starts and when it ends.`),
+  ];
 }
 
 export function offersRun(record: ApprovalRecord, port: ApprovalsPort | undefined): boolean {
@@ -244,7 +247,7 @@ function summarized(approval: Approval, mark: unknown): TemplateResult {
   const { text, mono } = described(approval);
   return mono
     ? html`<pre class="command" data-command>${commandText(text)}${mark}</pre>`
-    : html`<p class="summary" data-summary>${commandText(text)}${mark}</p>`;
+    : html`<p class="summary" data-summary>${approval.kind === 'tray' ? shownAgent(text) : commandText(text)}${mark}</p>`;
 }
 
 function packaged(view: ExtensionView, mark: unknown): TemplateResult {
@@ -831,7 +834,7 @@ export class SliccApprovalsPanel extends ModelElement {
     const mark =
       record.state === 'pending' ? keyed(this.#seen.get(id) as string, end(id)) : nothing;
     return html`<li class="row" tabindex="-1" data-id=${id} data-kind=${approval.kind} data-state=${record.state} ?data-highlight=${this.highlight === id}>
-      <div class="head"><span class="kind">${kindLabels[approval.kind]}</span><span class="who" data-requester>${shownName(asking(approval))}</span><span class="when">${since(approval.createdAt, this.now)}</span></div>
+      <div class="head"><span class="kind">${kindLabels[approval.kind]}</span><span class="who" data-requester>${shownAgent(asking(approval))}</span><span class="when">${since(approval.createdAt, this.now)}</span></div>
       ${approval.kind === 'extension' ? packaged(extensionView(approval), mark) : summarized(approval, mark)}
       ${where ? html`<span class="place" data-place>${commandText(where, false)}</span>` : nothing}
       <div class="state">
@@ -855,7 +858,7 @@ export class SliccApprovalsPanel extends ModelElement {
     return html`<dialog role="alertdialog" aria-labelledby="run-title" data-run-confirm=${id} @pointerdown=${this.#confirmArming.press} @cancel=${this.#escape}>
       <sp-alert-dialog variant="confirmation">
         <h2 id="run-title" slot="heading">Run this now?</h2>
-        <p>${shownName(`${asking(approval)} asked to run this with sudo ${age(approval.createdAt, this.now)} ago, and nobody answered in time:`)}</p>
+        <p>${shownAgent(`${asking(approval)} asked to run this with sudo ${age(approval.createdAt, this.now)} ago, and nobody answered in time:`)}</p>
         <pre class="command" data-command>${commandText(approval.command)}${keyed(this.#asked, end(`run:${id}`))}</pre>
         <ul class="facts">
           <li data-target>As ${commandText(approval.target ?? 'root', false)}</li>
@@ -863,7 +866,7 @@ export class SliccApprovalsPanel extends ModelElement {
           ${level ? html`<li data-level=${level.level}>Level ${level.level} · ${level.label}${approval.verdict?.reason ? html` ${commandText(approval.verdict.reason, false)}` : nothing}</li>` : html`<li data-level="none">No verdict</li>`}
           <li data-age>Asked ${age(approval.createdAt, this.now)} ago</li>
         </ul>
-        <p class="warning" data-warning>${shownName(runSentence(approval))}</p>
+        <p class="warning" data-warning>${runSentence(approval)}</p>
         <swc-button slot="button" variant="secondary" fill-style="outline" data-action="cancel" @click=${() => this.#cancel()}>Cancel</swc-button>
         ${this.#ends.hidden(`run:${id}`) ? html`<p class="note-line" data-allow-hint>Scroll to the end of the command to run it.</p>` : nothing}
         <swc-button slot="button" variant="accent" data-action="run-confirm" ?disabled=${!this.#ends.has(`run:${id}`)} @click=${(event: MouseEvent) => this.#click(event, this.#confirmArming, () => void this.run(id))}>Run now</swc-button>

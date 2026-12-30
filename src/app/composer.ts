@@ -38,6 +38,7 @@ import { chatModels, shared, speech, ThemedElement } from './base.ts';
 import { confirm } from './confirm.ts';
 import { dipTitle } from './dip.ts';
 import { askTitle, type PlacedDip, placeKey } from './dip-places.ts';
+import { agentLabel } from './hidden-text.ts';
 import { deadline, mine, size } from './messages.ts';
 import {
   away,
@@ -343,6 +344,7 @@ class PageQueue implements ReactiveController {
 export interface Choice {
   value: string;
   label: string;
+  shown?: string;
   detail: string;
   group?: string;
 }
@@ -531,7 +533,7 @@ export function seatNote(seat: Seat, cone: string, now = Date.now()): string {
   const who = reviewer(seat, cone);
   const note = who
     ? `${who} reviews what you send before it reaches the agent.`
-    : `You’re chatting with ${cone} as ${seat.label}.`;
+    : `You’re chatting with ${cone} as ${agentLabel(seat.label)}.`;
   const at = seat.expiresAt;
   return at !== null && at - now < day ? `${note} Your link expires at ${deadline(at)}.` : note;
 }
@@ -1669,9 +1671,12 @@ export class SliccComposer extends ThemedElement {
       detail: path,
     }));
     if (kind === 'file') return filter(files, query);
-    const agents = model.agent
-      .list()
-      .map((agent) => ({ value: agent.name, label: `@${agent.name}`, detail: agent.kind }));
+    const agents = model.agent.list().map((agent) => ({
+      value: agent.name,
+      label: `@${agent.name}`,
+      shown: `@${agentLabel(agent.name)}`,
+      detail: agent.kind,
+    }));
     return filter(
       [...agents, ...files.map((file) => ({ ...file, label: `@${file.label}` }))],
       query
@@ -2029,7 +2034,7 @@ export class SliccComposer extends ThemedElement {
         this.pick(item);
       }}
     >
-      <span class="label">${item.label}</span><span class="detail">${item.detail}</span>
+      <span class="label">${item.shown ?? item.label}</span><span class="detail">${item.detail}</span>
     </div>`;
     const sections: { group?: string; entries: [Choice, number][] }[] = [];
     popup.items.forEach((item, index) => {
@@ -2212,7 +2217,7 @@ export class SliccComposer extends ThemedElement {
 
   #guest(seat: Seat): TemplateResult {
     const agent = this.model?.agent.list().find((candidate) => candidate.id === this.#agent);
-    const cone = agent?.name ?? 'the agent';
+    const cone = agentLabel(agent?.name ?? 'the agent');
     return html`<div class="column">
         <span id="keys" class="sr" aria-hidden="true">${this.#instructions(false)}</span>
         ${this.#review()}
@@ -2306,7 +2311,7 @@ export class SliccComposer extends ThemedElement {
           max-rows="10"
           ?generating=${busy && !canSend}
           ?disabled=${!!held}
-          placeholder=${held || starting || (suggestion ? `${suggestion}  (Tab)` : `Message ${agent?.name ?? ''}`)}
+          placeholder=${held || starting || (suggestion ? `${suggestion}  (Tab)` : `Message ${agentLabel(agent?.name ?? '')}`)}
           .value=${live(this.value)}
           @keydown=${this.#keys}
           @swc-prompt-field-input=${this.#input}

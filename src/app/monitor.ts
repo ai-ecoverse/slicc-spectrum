@@ -18,6 +18,7 @@ import type {
 } from '../model/types.ts';
 import { ModelElement, shared } from './base.ts';
 import { panelCss } from './files.ts';
+import { agentLabel } from './hidden-text.ts';
 import { copyText } from './reach.ts';
 import { budgetTitle, providerOf } from './tray.ts';
 import { ViewScroll, ViewState } from './view-state.ts';
@@ -518,7 +519,7 @@ export class SliccMonitor extends ModelElement {
     const depth = indent(row.depth);
     return html`<li class="row" data-id=${row.id ?? nothing} data-status=${row.status} data-depth=${depth || nothing} style=${depth ? `--depth: ${depth}` : nothing}>
       <swc-status-light size="s" variant=${rowLights[row.status]}><span class="sr">${rowSpoken[row.status]}: </span>${row.name.split(/(?<=\/)/).map((part, i) => (i ? html`<wbr>${part}` : part))}</swc-status-light>
-      <span class="badges">${(row.badges ?? []).map((badge) => html`<swc-badge size="s" variant="neutral" subtle>${badge}</swc-badge>`)}</span>
+      <span class="badges">${(row.badges ?? []).map((badge) => html`<swc-badge size="s" variant="neutral" subtle>${agentLabel(badge)}</swc-badge>`)}</span>
       ${row.meta ? html`<span class="meta">${row.meta}</span>` : nothing}
     </li>`;
   }

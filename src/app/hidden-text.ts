@@ -1,6 +1,6 @@
 import type { TemplateResult } from 'lit';
 import type { DiffMark } from '../components/code-view.ts';
-import { charLabel, commandText, displayCommand, notation } from './command-display.ts';
+import { charLabel, commandText, displayCommand, labelText, notation } from './command-display.ts';
 
 export const shownName = (text: string): Array<string | TemplateResult> =>
   commandText(text, false, { spaces: true });
@@ -13,6 +13,10 @@ export const said = (text: string): Array<string | TemplateResult> => commandTex
 export const isolated = (text: string): string => `\u2068${shownLabel(text)}\u2069`;
 
 const emoji = /(\p{RGI_Emoji})/v;
+
+export const shownAgent = (text: string): Array<string | TemplateResult> =>
+  text.split(emoji).flatMap((part, index) => (index % 2 ? labelText(part) : shownName(part)));
+
 const hidden =
   /(?![\n\t])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029\u2800]|(?! )\p{Zs}/gu;
 const inEmoji =

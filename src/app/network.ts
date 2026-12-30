@@ -60,6 +60,8 @@ import { ViewSet } from './view-state.ts';
 
 export { command } from './reach.ts';
 
+import { agentLabel } from './hidden-text.ts';
+
 export const networkHealth: Record<
   NetworkStatus['health'],
   readonly ['positive' | 'notice' | 'negative', string]
@@ -286,7 +288,7 @@ export function leaderConfirm(leader: Leader): ConfirmOptions {
 export function guestConfirm(seat: GuestSeat, kept = false): ConfirmOptions {
   const body = 'Their link stops working at once. To let them back in, invite them again.';
   return {
-    title: `Revoke ${seat.label}?`,
+    title: `Revoke ${agentLabel(seat.label)}?`,
     body: kept
       ? `${body} Changes in their copies of folders that you haven’t accepted are kept for 7 days.`
       : body,
@@ -1729,18 +1731,19 @@ export class SliccNetwork extends ModelElement {
 
   #seat(port: GuestPort, offer: OfferView | null, seat: GuestSeat, now: number): TemplateResult {
     const action = `guest:${seat.id}`;
+    const guest = agentLabel(seat.label);
     const cone = (this.model as SliccModel).agent.list().find((item) => item.id === seat.agentId);
     return html`<li class="device guest" data-seat=${seat.id} data-connected=${seat.connected ? 'true' : 'false'}>
       <div class="who">
-        <span class="name" title=${seat.label}>${seat.label}</span>
+        <span class="name" title=${guest}>${guest}</span>
         <swc-status-light size="s" variant=${seat.connected ? 'positive' : 'neutral'}>${seat.connected ? 'Connected' : 'Not connected'}</swc-status-light>
         ${seat.pending > 0 ? html`<swc-badge size="s" variant="notice" subtle data-pending=${seat.pending}><span aria-hidden="true">${seat.pending} waiting</span><span class="sr">${pendingLabel(seat.pending)}</span></swc-badge>` : nothing}
       </div>
       <div class="guest-actions">
-        ${sharePort(this.model) ? html`<swc-button size="s" variant="secondary" fill-style="outline" data-action="share-folder" accessible-label=${`Share a folder with ${seat.label}`} ?disabled=${this.busy === action} @click=${(event: Event) => this.#shareFolder(event, seat)}>Share a folder</swc-button>` : nothing}
-        <swc-button size="s" variant="secondary" fill-style="outline" data-action="revoke-guest" accessible-label=${`Revoke ${seat.label}`} ?pending=${this.busy === action} ?disabled=${this.#waiting(action)} @click=${(event: Event) => this.#revoke(event, port, seat)}>Revoke</swc-button>
+        ${sharePort(this.model) ? html`<swc-button size="s" variant="secondary" fill-style="outline" data-action="share-folder" accessible-label=${`Share a folder with ${guest}`} ?disabled=${this.busy === action} @click=${(event: Event) => this.#shareFolder(event, seat)}>Share a folder</swc-button>` : nothing}
+        <swc-button size="s" variant="secondary" fill-style="outline" data-action="revoke-guest" accessible-label=${`Revoke ${guest}`} ?pending=${this.busy === action} ?disabled=${this.#waiting(action)} @click=${(event: Event) => this.#revoke(event, port, seat)}>Revoke</swc-button>
       </div>
-      <span class="where"><span data-seat-cone>on ${cone?.name ?? seat.agentId}</span><span data-expiry>${guestExpiry(seat, now)}</span></span>
+      <span class="where"><span data-seat-cone>on ${agentLabel(cone?.name ?? seat.agentId)}</span><span data-expiry>${guestExpiry(seat, now)}</span></span>
       ${
         this.guestError && this.#guestId === seat.id
           ? html`<div class="error" role="alert" data-error="guest"><swc-icon-alert-triangle size="s" aria-hidden="true"></swc-icon-alert-triangle><span>${this.guestError}</span></div>`
