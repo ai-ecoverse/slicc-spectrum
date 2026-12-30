@@ -2,7 +2,7 @@ import type { IDockviewPanel, PanelParams, SliccDock } from '../components/dock.
 import type { SliccModel, Sprinkle, TerminalInfo } from '../model/types.ts';
 import type { ModelElement } from './base.ts';
 import { basename } from './files.ts';
-import { shownLabel } from './hidden-text.ts';
+import { agentLabel, shownLabel } from './hidden-text.ts';
 
 export type Direction = 'left' | 'right' | 'above' | 'below' | 'within';
 export type Side = 'left' | 'center' | 'right';
@@ -316,7 +316,7 @@ export function openChat(
     dock.open({
       id,
       component: 'chat',
-      title: agent.name,
+      title: agentLabel(agent.name),
       params: { agent: agent.id },
       inactive: !focus,
       ...place,

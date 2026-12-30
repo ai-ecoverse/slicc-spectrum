@@ -19,7 +19,7 @@ import type {
   GuestSeat,
   SliccModel,
 } from '../model/types.ts';
-import { controlStyles, labelText } from './command-display.ts';
+import { controlStyles } from './command-display.ts';
 import { dialogStyles, focused, focusField, themeOf } from './confirm.ts';
 import { failure } from './files.ts';
 import { baseOf, name } from './guest-files-view.ts';
@@ -42,7 +42,7 @@ import {
   workLabel,
   workOffer,
 } from './guest-work.ts';
-import { agentLabel, said, shownLabel } from './hidden-text.ts';
+import { agentLabel, said, shownAgent, shownLabel } from './hidden-text.ts';
 
 const hour = 3_600_000;
 const day = 24 * hour;
@@ -672,7 +672,7 @@ export class SliccGuestInvite extends LitElement {
     return html`<div class="field" data-folders=${this.chosen.length}>
       <sp-field-label id="guest-folders" size="m">Folders</sp-field-label>
       <div class="folders">
-        ${this.dropped ? html`<p role="status" data-dropped>The folders you chose were removed because they belong to ${labelText(this.dropped)}.</p>` : nothing}
+        ${this.dropped ? html`<p role="status" data-dropped>The folders you chose were removed because they belong to ${shownAgent(this.dropped)}.</p>` : nothing}
         ${
           this.chosen.length
             ? html`<ul aria-labelledby="guest-folders">${this.chosen.map(
@@ -739,14 +739,14 @@ export class SliccGuestInvite extends LitElement {
         ${this.#own()}
         ${this.#folders()}
       </div>
-      ${this.#fromInvite ? html`<p id="from-invite" class="from-invite" aria-live="polite" aria-atomic="true" data-from-invite>They see everything from now on, including what your commands print. ${labelText(cone.name)} still knows what came before, so they can ask about it. To keep that apart, start a new conversation first.</p>` : nothing}
+      ${this.#fromInvite ? html`<p id="from-invite" class="from-invite" aria-live="polite" aria-atomic="true" data-from-invite>They see everything from now on, including what your commands print. ${shownAgent(cone.name)} still knows what came before, so they can ask about it. To keep that apart, start a new conversation first.</p>` : nothing}
       ${this.error ? html`<p class="problem" role="alert" data-error="guest"><swc-icon-alert-triangle size="s" aria-hidden="true"></swc-icon-alert-triangle><span>${this.error}</span></p>` : nothing}
       <swc-button slot="button" variant="secondary" fill-style="outline" data-cancel data-action="cancel-guest" ?disabled=${this.pending} @click=${() => this.#dialog.close()}>Cancel</swc-button>
       <swc-button slot="button" variant="accent" data-action="create-guest-link" ?pending=${this.pending} @click=${() => this.create()}>Create link</swc-button>`;
   }
 
   #link(): TemplateResult {
-    const label = this.#seat?.label ?? '';
+    const label = agentLabel(this.#seat?.label ?? '');
     return html`<h2 id="title" slot="heading">Link for ${label}</h2>
       <div class="link" data-guest-link>
         <swc-text-field size="m" field-status="readonly" accessible-label="Guest link" data-copy="guest-url" .value=${this.url}></swc-text-field>

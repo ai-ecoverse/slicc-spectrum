@@ -34,6 +34,7 @@ import { ThemedElement } from './base.ts';
 import { commandText, controlStyles } from './command-display.ts';
 import { confirm } from './confirm.ts';
 import { disclosureStyles, smallChevron } from './disclosure.ts';
+import { agentLabel, shownName } from './hidden-text.ts';
 import { since } from './network.ts';
 import {
   away,
@@ -86,7 +87,7 @@ export function who(entry: { uid: number | null; tag: string | null }): string {
 }
 
 export function asker(request: PendingRequest): string {
-  if (request.tag) return request.tag;
+  if (request.tag) return agentLabel(request.tag);
   return request.uid === 0
     ? 'A program running as root'
     : `A program running as uid ${request.uid}`;
@@ -170,7 +171,7 @@ export function revealed(
     : since(last.at, now);
   const argv = Array.from(last.argv);
   const clipped = argv.length > 120 ? `${argv.slice(0, 119).join('')}…` : last.argv;
-  return html`Revealed to programs ${when}, last by ${shown(who(last))} with <code>${shown(clipped)}</code>`;
+  return html`Revealed to programs ${when}, last by ${shownName(who(last))} with <code>${shown(clipped)}</code>`;
 }
 
 export function changes(entry: PolicyEntry, devices: readonly LinkedDevice[]): string[][] {
@@ -1570,7 +1571,7 @@ export class SliccSecrets extends ThemedElement {
         : entry.name;
     return html`<li data-seq=${entry.seq} data-type=${entry.type}>
       <time datetime=${date.toISOString()} title=${date.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}>${since(entry.at)}</time>
-      <span class="what">${name ? html`<code>${name}</code> · ` : nothing}${auditLine(entry, devices, (provider) => this.#provider(provider), back)}${entry.type === 'policy' || entry.type === 'refresh' || entry.type === 'endpoints' ? nothing : html` <span class="by">by ${shown(who(entry))}</span>`}${entry.type === 'endpoints' && vault ? this.#unpin(vault, entry, all) : nothing}</span>
+      <span class="what">${name ? html`<code>${name}</code> · ` : nothing}${auditLine(entry, devices, (provider) => this.#provider(provider), back)}${entry.type === 'policy' || entry.type === 'refresh' || entry.type === 'endpoints' ? nothing : html` <span class="by">by ${shownName(who(entry))}</span>`}${entry.type === 'endpoints' && vault ? this.#unpin(vault, entry, all) : nothing}</span>
     </li>`;
   }
 

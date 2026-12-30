@@ -17,6 +17,7 @@ import { confirm } from './confirm.ts';
 import { errorCss, panelCss } from './files.ts';
 import { onWatch, watchOnly } from './follow.ts';
 import { importProfile } from './freezer-import.ts';
+import { agentLabel } from './hidden-text.ts';
 import { coneLabel, twinned, withTitle } from './names.ts';
 import { ViewScroll } from './view-state.ts';
 
@@ -34,7 +35,7 @@ export async function deleteCone(
   trigger?: HTMLElement | null
 ): Promise<boolean> {
   const ok = await confirm({
-    title: `Delete cone ${coneLabel(model, agent)}?`,
+    title: `Delete cone ${coneLabel(model, agent, agentLabel(agent.name))}?`,
     body: 'It stops, with its scoops. Its conversation stays in the Freezer, where you can thaw it.',
     action: 'Delete cone',
     variant: 'confirmation',
@@ -339,7 +340,13 @@ export class SliccFreezer extends ModelElement {
 
   #named(cone: FrozenCone): string {
     const rows = this.model?.agent.frozen() ?? [];
-    return twinned(cone.name, cone.id, rows) ? withTitle(cone.name, cone.title) : cone.name;
+    const name = agentLabel(cone.name);
+    return twinned(cone.name, cone.id, rows) ? withTitle(name, this.#title(cone)) : name;
+  }
+
+  #title(cone: FrozenCone): string {
+    const title = cone.title.trim();
+    return title === cone.name.trim() ? agentLabel(title) : title;
   }
 
   #thawedAs(id: string): string {
@@ -378,7 +385,7 @@ export class SliccFreezer extends ModelElement {
       kind !== 'cone' && ['kind', frozenKinds[kind]],
       !cone.live && ['when', ago(cone.frozenAt)],
       ['messages', `${cone.messages} ${cone.messages === 1 ? 'message' : 'messages'}`],
-      cone.thawedAs ? ['thawed', `thawed as ${this.#thawedAs(cone.thawedAs)}`] : false,
+      cone.thawedAs ? ['thawed', `thawed as ${agentLabel(this.#thawedAs(cone.thawedAs))}`] : false,
     ];
     return parts
       .filter((part) => part !== false)
@@ -388,7 +395,7 @@ export class SliccFreezer extends ModelElement {
   }
 
   #row(cone: FrozenCone): TemplateResult {
-    const heading = cone.title.trim() || cone.name;
+    const heading = this.#title(cone) || agentLabel(cone.name);
     return html`<li class="row" tabindex="-1" data-id=${cone.id} data-kind=${cone.kind ?? 'cone'} ?data-live=${cone.live} ?data-v6=${cone.v6}>
       <div class="text">
         <span class="title" title=${heading}>${heading}</span>

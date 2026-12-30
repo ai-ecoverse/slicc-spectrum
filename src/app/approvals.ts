@@ -25,7 +25,7 @@ import { ModelElement, resolveColor } from './base.ts';
 import { Arming, Ends, end, endCss, layout, toScroll, Watched } from './command.ts';
 import { commandText, controlStyles } from './command-display.ts';
 import { dialogStyles, focused } from './confirm.ts';
-import { agentLabel, shownName } from './hidden-text.ts';
+import { agentLabel, shownAgent, shownName } from './hidden-text.ts';
 import { size } from './messages.ts';
 import { prompt } from './secrets.ts';
 import { shellWord, type ValueDetail, valueConfig } from './vault.ts';
@@ -58,10 +58,15 @@ function origin(): HTMLElement | null {
 const inCwd = (approval: Approval): boolean =>
   approval.kind === 'sudo' && approval.alwaysScope === 'cwd' && !!approval.cwd;
 
-export function alwaysHint(approval: SudoApproval): string {
+export function alwaysHint(approval: SudoApproval): Array<string | TemplateResult> {
+  const lets = `Always allow lets ${approval.requester.name} run exactly this command with sudo`;
   return inCwd(approval)
-    ? `Always allow lets ${approval.requester.name} run exactly this command with sudo, in ${approval.cwd}, without asking again.`
-    : `Always allow lets ${approval.requester.name} run exactly this command with sudo without asking again.`;
+    ? [
+        ...shownAgent(`${lets}, in `),
+        ...shownName(approval.cwd as string),
+        ', without asking again.',
+      ]
+    : shownAgent(`${lets} without asking again.`);
 }
 
 const agentOf = (approval: { agentName?: string }, none: string): string =>
@@ -94,7 +99,7 @@ export function trayAsking(approval: TrayApproval): string {
     return `${name} wants this SLICC’s join URL. Anyone with it can ask to link to this SLICC.`;
   if (approval.op === 'rotate')
     return `${name} wants a new join URL. Linked devices move to it, and the old one stops working.`;
-  return `${name} wants to unlink ${approval.device?.name ?? 'a device'} from this SLICC.`;
+  return `${name} wants to unlink ${agentLabel(approval.device?.name ?? 'a device')} from this SLICC.`;
 }
 
 const captureActs: Record<string, [string, string]> = {
@@ -365,14 +370,17 @@ export function revealWarning(approval: SecretApproval): string {
   return `${approval.process.exe} gets the plaintext. It can send it anywhere.${asked}`;
 }
 
-export function secretWaiting(approval: SecretApproval): string {
+export function secretWaiting(approval: SecretApproval): Array<string | TemplateResult> {
   const { kind, name } = approval.requester;
   const who = kind === 'user' ? 'You ran' : `${name} ran`;
   const what =
     approval.mode === 'reveal'
       ? `the plaintext of ${approval.name}`
       : `a value for ${approval.name}`;
-  return `${who} ${approval.process.exe}, which asks for ${what}.`;
+  return [
+    ...shownAgent(`${who} `),
+    ...shownName(`${approval.process.exe}, which asks for ${what}.`),
+  ];
 }
 
 export function approved(approval: Approval): string {
@@ -397,7 +405,7 @@ export function truncated(approval: Approval): boolean {
 function hintOf(approval: Approval): string | Array<string | TemplateResult> {
   if (approval.kind === 'capture') return captureAlwaysHint(approval);
   return approval.kind === 'sudo'
-    ? shownName(alwaysHint(approval))
+    ? alwaysHint(approval)
     : guestAlwaysHint(approval as GuestMessageApproval | GuestToolApproval);
 }
 
@@ -535,8 +543,7 @@ export const approvalKinds: readonly Approval['kind'][] = Object.freeze(
   Object.keys(titles) as Approval['kind'][]
 );
 
-function title(approval: Approval): string {
-  if (approval.kind === 'tray') return trayTitle(approval);
+function title(approval: Exclude<Approval, TrayApproval>): string {
   if (approval.kind === 'secret') return secretTitle(approval);
   if (approval.kind === 'click') return approval.title;
   return titles[approval.kind].ask;
@@ -1249,17 +1256,17 @@ export class SliccApprovals extends ModelElement {
       return html`<p id="asking">${commandText(approval.body, false)}</p>
         ${approval.here ? nothing : html`<p class="where" data-where>${commandText(clickWhere(approval), false)}</p>`}`;
     if (approval.kind === 'capture')
-      return html`<p id="asking">${shownName(captureAsking(approval))}</p>
+      return html`<p id="asking">${shownAgent(captureAsking(approval))}</p>
         <div class="guest" data-capture>${commandText(captureLine(approval), false)}</div>`;
     if (approval.kind === 'extension') return extensionRequest(extensionView(approval));
     if (approval.kind === 'sudo')
-      return html`<p id="asking">${shownName(asking(approval))}:</p>
+      return html`<p id="asking">${shownAgent(asking(approval))}:</p>
         ${this.#command(approval, pending)}`;
     if (approval.kind === 'guest-tool')
       return html`<p id="asking">${guestAsking(approval)}</p>
         ${this.#command(approval, pending)}`;
     if (approval.kind === 'secret')
-      return html`<p id="asking">${shownName(secretAsking(approval))}:</p>
+      return html`<p id="asking">${shownAgent(secretAsking(approval))}:</p>
         ${this.#command(approval, pending)}
         <p class="cwd">In ${commandText(approval.process.cwd, false)}</p>
         ${approval.prompt ? html`<div class="prompt" data-prompt><span class="from">From the agent, not checked by SLICC:</span><span class="said">${commandText(prompt(approval.prompt))}</span></div>` : nothing}
@@ -1328,7 +1335,7 @@ export class SliccApprovals extends ModelElement {
       approval,
       `${approval.id}:${this.#generation.get(approval.id)}`,
       html`<sp-alert-dialog variant=${approval.kind === 'click' ? 'information' : 'warning'} data-approval-kind=${approval.kind}>
-          <h2 id="title" slot="heading">${commandText(title(approval), false)}</h2>
+          <h2 id="title" slot="heading">${approval.kind === 'tray' ? shownAgent(trayTitle(approval)) : commandText(title(approval), false)}</h2>
           ${this.#request(approval, true)}
           ${approval.kind === 'sudo' && approval.cwd ? html`<p class="cwd">In ${commandText(approval.cwd, false)}</p>` : nothing}
           ${this.#notes(approval, gate, always)}

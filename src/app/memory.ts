@@ -17,6 +17,7 @@ import { ModelElement, shared } from './base.ts';
 import { confirm } from './confirm.ts';
 import { chevron } from './disclosure.ts';
 import { panelCss } from './files.ts';
+import { agentLabel } from './hidden-text.ts';
 import { markdown, markdownCss } from './markdown.ts';
 import { search, searchCss } from './search.ts';
 import { ViewScroll, ViewState } from './view-state.ts';
@@ -58,7 +59,7 @@ export function emptyNote(total: number, filtered: boolean, scope: MemoryScope |
 }
 
 export function scopeLabel(scope: MemoryScope): MemoryScope {
-  return sharedScope(scope) ? { ...scope, label: 'Shared' } : scope;
+  return { ...scope, label: sharedScope(scope) ? 'Shared' : agentLabel(scope.label) };
 }
 
 export const scopeGroups = { cones: 'Cones', roles: 'Roles' } as const;
@@ -435,7 +436,7 @@ export class SliccMemory extends ModelElement {
   }
 
   #scopeOf(id: string): MemoryScope {
-    return this.#scopes.find((item) => item.id === id) ?? { id, label: id };
+    return this.#scopes.find((item) => item.id === id) ?? { id, label: agentLabel(id) };
   }
 
   #marks(memory: Memory, section: string): Mark[] {

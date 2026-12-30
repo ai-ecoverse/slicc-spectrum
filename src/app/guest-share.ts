@@ -50,7 +50,7 @@ import {
   sharePort,
   stopsLine,
 } from './guest-share-view.ts';
-import { said } from './hidden-text.ts';
+import { said, shownName } from './hidden-text.ts';
 import type { PopupDetail } from './vault.ts';
 
 export const uncheckedLine =
@@ -594,7 +594,7 @@ export class ShareSteps implements ReactiveController {
     const { picked, view } = this;
     const title =
       picked === null
-        ? said(options.title)
+        ? shownName(options.title)
         : html`${options.copy === undefined ? 'Share a copy of ' : 'Update the copy of '}${name(baseOf(picked))}`;
     const sends = picked !== null && !this.error && (!view || !!view.handle);
     const leaves = !options.nested && (picked === null || options.start !== undefined);

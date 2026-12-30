@@ -18,6 +18,7 @@ import {
   toolTitle,
 } from './dip-places.ts';
 import { onWatch, watchOnly } from './follow.ts';
+import { agentLabel } from './hidden-text.ts';
 import { own, quietTip, wakeTip } from './popover-tip.ts';
 
 type Toggle = HTMLElement & { open: boolean; updateComplete: Promise<boolean> };
@@ -267,7 +268,9 @@ export class SliccDipToolbar extends ModelElement {
     const stack = this.compact && tools.length > 1;
     if (this.#tool && !(stack ? [stacked] : keys).includes(this.#tool)) this.#tool = null;
     if (!tools.length) return nothing;
-    const name = this.model?.agent.list().find((agent) => agent.id === this.agent)?.name ?? '';
+    const name = agentLabel(
+      this.model?.agent.list().find((agent) => agent.id === this.agent)?.name ?? ''
+    );
     const buttons = stack
       ? keyed(this.agent, this.#stack(tools, name))
       : repeat(tools, placeKey, (dip) => this.#button(dip));

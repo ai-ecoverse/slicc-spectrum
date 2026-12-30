@@ -305,11 +305,10 @@ for (const [title, names, shown] of [
   });
 }
 
-test('an emoji in a name stays whole in guest and tray questions', async (t) => {
+test('an emoji in a name stays whole in every question, its hint and the history', async (t) => {
   const page = await ready(t);
-  const names = { agent: emoji, guest: emoji };
-  for (const kind of kinds.filter(({ id }) => /^(guest|tray)-/.test(id))) {
-    const { id, approval, asking, hint } = kind;
+  const names = { agent: emoji, guest: emoji, where: emoji };
+  for (const { id, approval, asking, hint, who } of kinds) {
     await raise(page, id, approval(names));
     await page.until((id) => window.dialog()?.dataset.approval === id, id);
     assert.deepEqual(
@@ -320,8 +319,127 @@ test('an emoji in a name stays whole in guest and tray questions', async (t) => 
       [asking(names), hint?.(names) ?? null],
       id
     );
+    await page.until((id) => window.requester(id) !== null, id);
+    assert.equal(await page.evaluate((id) => window.requester(id), id), who(names), id);
     await clickApproval(page, 'deny');
     await page.until(() => !window.dialog());
   }
   assert.deepEqual(page.errors, []);
 });
+
+test('an emoji in a name stays whole in the waiting notices', async (t) => {
+  const page = await open(chrome, t, 'none');
+  await page.evaluate(() => {
+    window.model.approvals.decide = undefined;
+    window.notice = (id) =>
+      window
+        .$('slicc-app', 'slicc-dock', 'slicc-chat', 'slicc-notices')
+        ?.shadowRoot.querySelector(`[data-approval-notice="${id}"] p`)?.textContent ?? null;
+    return true;
+  });
+  const names = { agent: emoji, guest: emoji, where: emoji };
+  for (const { id, approval, notice } of kinds.filter((kind) => kind.notice)) {
+    await raise(page, id, approval(names));
+    await page.until((id) => window.notice(id) !== null, id);
+    assert.equal(await page.evaluate((id) => window.notice(id), id), notice(names), id);
+  }
+  assert.deepEqual(page.errors, []);
+});
+
+test('beside a whole emoji, a joiner in a name, a folder and a program is still marked', async (t) => {
+  const page = await ready(t);
+  const dev = '\u{1F469}\u200d\u{1F4BB}';
+  const split = '\u{1F469}U+200D\u{1F4BB}';
+  const agent = `${dev}\u200d do\u200dcs`;
+  const shown = `${dev}U+200D doU+200Dcs`;
+  const [sudo] = kinds;
+  const names = { agent, where: 'Terminal 2' };
+  await raise(page, 'cwd', {
+    ...sudo.approval(names),
+    cwd: `/work/${dev}`,
+    alwaysScope: 'cwd',
+  });
+  await page.until(() => !!window.dialog()?.querySelector('[data-always-hint]'));
+  assert.deepEqual(
+    await page.evaluate(() => [
+      window.dialog().querySelector('#asking').textContent,
+      window.dialog().querySelector('[data-always-hint]').textContent,
+    ]),
+    [
+      `${shown} wants to run this with sudo in Terminal 2:`,
+      `Always allow lets ${shown} run exactly this command with sudo, in /work/${split}, without asking again.`,
+    ]
+  );
+  await clickApproval(page, 'deny');
+  await page.until(() => !window.dialog());
+  await page.evaluate(() => {
+    window.model.approvals.decide = undefined;
+    return true;
+  });
+  const secret = kinds.find(({ id }) => id === 'secret').approval(names);
+  await raise(page, 'exe', {
+    ...secret,
+    process: { ...secret.process, exe: `/usr/bin/${dev}` },
+  });
+  const read = () =>
+    window
+      .$('slicc-app', 'slicc-dock', 'slicc-chat', 'slicc-notices')
+      ?.shadowRoot.querySelector('[data-approval-notice=exe] p')?.textContent;
+  await page.until(read);
+  assert.equal(
+    await page.evaluate(read),
+    `${shown} ran /usr/bin/${split}, which asks for a value for HARBOR_TOKEN.`
+  );
+  assert.deepEqual(page.errors, []);
+});
+
+for (const [title, name, shown] of [
+  [
+    'a hidden character in a device name is marked',
+    'Kit\u200bchen\u00a0tablet',
+    'KitU+200BchenU+00A0tablet',
+  ],
+  ['an ordinary device name looks the same', 'Kitchen tablet', 'Kitchen tablet'],
+  ['an emoji in a device name stays whole', emoji, emoji],
+]) {
+  test(`${title} when it is to be unlinked, and the approval keeps the real one`, async (t) => {
+    const page = await ready(t);
+    const device = { id: 'device-kitchen', name };
+    const unlink = kinds.find(({ id }) => id === 'tray-unlink');
+    await raise(page, 'unlink', { ...unlink.approval(plain), device });
+    await page.until(() => window.dialog()?.dataset.approval === 'unlink');
+    await page.until(() => window.requester('unlink') !== null);
+    assert.deepEqual(
+      await page.evaluate(() => [
+        window.dialog().querySelector('#title').textContent,
+        window.dialog().querySelector('#asking').textContent,
+      ]),
+      [`Unlink ${shown}?`, `docs-pass wants to unlink ${shown} from this SLICC.`]
+    );
+    assert.ok(
+      await page.evaluate(
+        (text) => window.row('unlink').textContent.includes(text),
+        `Unlink ${shown}?`
+      )
+    );
+    const { nodes } = await page.send('Accessibility.getFullAXTree');
+    assert.ok(
+      nodes.some(
+        (node) =>
+          node.role?.value === 'alertdialog' &&
+          squeezed(node.name?.value) === squeezed(`Unlink ${shown}?`)
+      )
+    );
+    await clickApproval(page, 'once');
+    await page.until(() => !window.dialog());
+    assert.deepEqual(
+      await page.evaluate(
+        () =>
+          window.model.approvals.history().find(({ approval }) => approval.id === 'unlink').approval
+            .device
+      ),
+      device
+    );
+    assert.deepEqual(page.errors, []);
+  });
+}

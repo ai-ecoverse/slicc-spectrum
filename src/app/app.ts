@@ -2,7 +2,12 @@ import { css, html, type LitElement, nothing, type PropertyValues, type Template
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { keyed } from 'lit/directives/keyed.js';
 import { html as staticHtml, unsafeStatic } from 'lit/static-html.js';
-import type { PanelParams, SerializedDockview, SliccDock } from '../components/dock.ts';
+import type {
+  IDockviewPanel,
+  PanelParams,
+  SerializedDockview,
+  SliccDock,
+} from '../components/dock.ts';
 import type { Agent, AgentPort, SliccModel, Sprinkle, UpdatesPort } from '../model/types.ts';
 import { creatable, createCone } from './agents.ts';
 import { changesOf, type DocumentHold, holdDocument, shared, ThemedElement } from './base.ts';
@@ -204,7 +209,7 @@ export class SliccApp extends ThemedElement {
     screen: () => this.screen,
     model: () => this.model,
     surfaces: () => this.#available(),
-    sprinkles: () => this.#sprinkles(),
+    sprinkles: () => this.#sprinkles((name) => name),
     open: (id, focus, section) => this.#open(id, focus, section),
     reset: () => this.resetLayout(),
     typing: () => this.#typing(),
@@ -700,6 +705,11 @@ export class SliccApp extends ThemedElement {
       const panel = this.dock.api.getPanel(`sprinkle:${sprinkle.id}`);
       if (panel && panel.title !== sprinkle.title) panel.api.setTitle(sprinkle.title);
     }
+    for (const id of chats(this.dock)) {
+      const panel = this.dock.api.getPanel(id) as IDockviewPanel;
+      const title = agentLabel(panel.title ?? '');
+      if (panel.title !== title) panel.api.setTitle(title);
+    }
   }
 
   #updates(layout: boolean): void {
@@ -876,7 +886,7 @@ export class SliccApp extends ThemedElement {
           dock.open({
             id: chatId(agent.id),
             component: 'chat',
-            title: agent.name,
+            title: agentLabel(agent.name),
             params: { agent: agent.id },
             inactive: true,
             position: { referencePanel: 'chat', direction: 'within' },
@@ -1005,7 +1015,7 @@ export class SliccApp extends ThemedElement {
     return this.#sprinkles().find((candidate) => candidate.id === id);
   }
 
-  #sprinkles(): Sprinkle[] {
+  #sprinkles(named = agentLabel): Sprinkle[] {
     const model = this.model;
     if (!model) return [];
     const selected = this.#cone();
@@ -1015,7 +1025,7 @@ export class SliccApp extends ThemedElement {
     return list
       .map((sprinkle) => {
         const cone = cones.find((agent) => agent.id === sprinkle.agentId && agent.id !== selected);
-        return cone ? { ...sprinkle, title: `${cone.name} / ${sprinkle.title}` } : sprinkle;
+        return cone ? { ...sprinkle, title: `${named(cone.name)} / ${sprinkle.title}` } : sprinkle;
       })
       .sort((a, b) => order.indexOf(a.agentId) - order.indexOf(b.agentId));
   }
