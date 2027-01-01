@@ -1654,6 +1654,13 @@ export const messageCss = css`
     display: flex;
     gap: var(--swc-spacing-85);
   }
+  ul.check li,
+  .card-head,
+  .card-meta,
+  .card.light,
+  .delegation {
+    overflow-wrap: anywhere;
+  }
   ul.check .mark {
     color: var(--tone);
     font-weight: 700;

@@ -926,6 +926,16 @@ export class SliccNetwork extends ModelElement {
           gap: var(--swc-spacing-300);
         }
       }
+      @container (max-width: 360px) {
+        .node .command {
+          grid-column: 1 / -1;
+          flex-wrap: wrap;
+          justify-content: flex-end;
+        }
+        .node .command code {
+          flex-basis: 100%;
+        }
+      }
     `,
     guestWorkStyles,
   ];
