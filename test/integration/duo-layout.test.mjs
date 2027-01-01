@@ -551,3 +551,33 @@ test('on an unfolded iPhone Duo a long word or link wraps in every kind of messa
   assert.equal(Object.keys(seen).length, 15);
   assert.deepEqual(page.errors, []);
 });
+
+test('on an unfolded iPhone Duo the join link in the narrow Network panel has its own line above its buttons', async (t) => {
+  const page = await open(t, { width: 669, height: 840, touch: true });
+  await page.until(() => window.app.screen === 'tablet');
+  await page.evaluate(() => {
+    window.app.show('network');
+    return true;
+  });
+  await page.until(() => {
+    const panel = window.app.dock.content('network');
+    return panel?.shadowRoot?.querySelector('[data-copy=tray-join] code')?.clientWidth > 0;
+  });
+  await settle(page);
+  const row = await page.evaluate(() => {
+    const panel = window.app.dock.content('network');
+    const row = panel.shadowRoot.querySelector('[data-copy=tray-join]');
+    const link = row.querySelector('code').getBoundingClientRect();
+    const list = row.parentElement.getBoundingClientRect();
+    return {
+      narrow: panel.clientWidth < 360,
+      wide: link.width > list.width * 0.75,
+      below: [...row.querySelectorAll('swc-action-button')].every(
+        (button) => button.getBoundingClientRect().top >= link.bottom
+      ),
+      sideways: panel.scrollWidth - panel.clientWidth,
+    };
+  });
+  assert.deepEqual(row, { narrow: true, wide: true, below: true, sideways: 0 });
+  assert.deepEqual(page.errors, []);
+});
