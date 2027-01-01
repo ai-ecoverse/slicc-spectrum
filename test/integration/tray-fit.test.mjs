@@ -52,6 +52,19 @@ async function reconnecting(page) {
   );
 }
 
+async function renamed(page) {
+  await page.evaluate(() => {
+    const tray = window.model.tray;
+    const status = tray.status.bind(tray);
+    tray.status = () => ({ ...status(), name: 'SLICC on www.example.com' });
+    tray.emit('status', tray.status());
+    return true;
+  });
+  await page.until(() =>
+    window.$('slicc-app', 'slicc-tray', '#chip').textContent.includes('SLICC on www.example.com')
+  );
+}
+
 async function unbudgeted(page) {
   await page.evaluate(() => {
     const tray = window.model.tray;
@@ -126,6 +139,11 @@ for (const [name, params, setup] of [
   ['the SuperGrok budget', { budget: 'xai' }],
   ['a follower with the SuperGrok budget', { budget: 'xai', follow: 'watch' }],
   ['no budget', {}, unbudgeted],
+  [
+    'an update, a limited network, unread support and a long tray name',
+    { budget: 'adobe', updates: 'available', support: 'unread' },
+    renamed,
+  ],
   [
     'an offline tray',
     { budget: 'xai' },
@@ -204,5 +222,38 @@ test('on a tablet a live tray keeps its name and followers on one line', async (
   assert.equal(box.shown, 'sliccstart');
   assert.equal(box.followers, '2');
   fits(await page.evaluate(measure));
+  assert.deepEqual(page.errors, []);
+});
+
+test('under 880 the network state and the View menu are icons, and a long tray name is cut only when nothing else gives', async (t) => {
+  const page = await open(t, { budget: 'adobe', updates: 'available', support: 'unread' });
+  await renamed(page);
+  const look = () => {
+    const name = window.$('slicc-app', 'slicc-tray', '#chip .name > span');
+    return {
+      update: window.$('slicc-app', '#updates').innerText.trim(),
+      network: window.$('slicc-app', '#network').innerText.trim().replace(/\s+/g, ' '),
+      level: window.$('slicc-app', '#network').getBoundingClientRect().height <= 32,
+      label: window.$('slicc-app', '#network').getAttribute('accessible-label').length > 0,
+      view: window.$('slicc-app', 'header .view-label').getBoundingClientRect().width > 0,
+      cut: name.scrollWidth > name.clientWidth,
+      readable: name.clientWidth > 40,
+    };
+  };
+  const icons = {
+    update: 'Update ready',
+    network: '',
+    level: true,
+    label: true,
+    view: false,
+    readable: true,
+  };
+  const words = { ...icons, network: 'Network limited', view: true };
+  await resize(page, 640);
+  assert.deepEqual(await page.evaluate(look), { ...icons, cut: true });
+  await resize(page, 879);
+  assert.deepEqual(await page.evaluate(look), { ...icons, cut: false });
+  await resize(page, 880);
+  assert.deepEqual(await page.evaluate(look), { ...words, cut: false });
   assert.deepEqual(page.errors, []);
 });

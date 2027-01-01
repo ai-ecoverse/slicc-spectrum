@@ -100,6 +100,17 @@ export class SliccTray extends ModelElement {
       :host([narrow]) .usage .window {
         display: none;
       }
+      .usage {
+        flex: none;
+      }
+      .name {
+        display: grid;
+        grid-template-columns: minmax(0, max-content);
+      }
+      .name > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
       .muted {
         color: var(--swc-neutral-subdued-content-color-default);
       }
@@ -144,7 +155,7 @@ export class SliccTray extends ModelElement {
     const followers = `${status.followers.length} ${status.followers.length === 1 ? 'follower' : 'followers'}`;
     const live = status.connection === 'live';
     const light = live
-      ? status.name
+      ? html`<span>${status.name}</span>`
       : html`<span class="spare">${status.name}, </span>${connection}`;
     const budget = shownBudget(status);
     return html`${this.#item(
@@ -153,7 +164,7 @@ export class SliccTray extends ModelElement {
       `Tray ${status.name}: ${connection}, ${followers}`,
       html`<span>
           <swc-status-light size="s" variant=${refused ? 'neutral' : connectionVariant[status.connection]}>
-            <span class="detail">${light}</span>
+            <span class=${live ? 'detail name' : 'detail'}>${light}</span>
           </swc-status-light>
           <span class=${live ? 'detail muted followers' : 'detail muted followers spare'}><swc-icon-user-group size="s"></swc-icon-user-group>${status.followers.length}</span>
         </span>`,

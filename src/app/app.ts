@@ -191,13 +191,17 @@ export function keyboardArea(
   return bottom > top ? { top: top - box.top, height: bottom - top } : null;
 }
 
+const slimWidth = 880;
+
 export class SliccApp extends ThemedElement {
   static properties = {
     ...ThemedElement.properties,
     screen: { reflect: true },
+    slim: { state: true },
     surfaces: { attribute: false },
   };
   declare screen: ScreenClass;
+  declare slim: boolean;
   declare surfaces: readonly Surface[];
   storage: Storage | null = globalThis.localStorage ?? null;
   layoutKey = 'slicc-ui.layout.v2';
@@ -237,7 +241,9 @@ export class SliccApp extends ThemedElement {
 
   constructor() {
     super();
-    this.screen = screenClass(globalThis.innerWidth ?? 1280);
+    const width = globalThis.innerWidth ?? 1280;
+    this.screen = screenClass(width);
+    this.slim = width < slimWidth;
     this.surfaces = surfaces;
   }
 
@@ -409,10 +415,13 @@ export class SliccApp extends ThemedElement {
     header swc-status-light {
       align-self: center;
     }
+    header > swc-action-button {
+      flex: none;
+    }
     header .status {
       display: flex;
       align-items: center;
-      flex: 0 1 auto;
+      flex: 0 1000 auto;
       min-width: 0;
       margin-inline-start: calc(-1 * var(--swc-spacing-100));
       overflow: hidden;
@@ -435,6 +444,8 @@ export class SliccApp extends ThemedElement {
       display: none;
     }
     header slicc-tray {
+      flex: 0 1 auto;
+      min-width: 0;
       margin-inline-end: var(--swc-spacing-200);
     }
     :host([screen='phone']) header sp-picker {
@@ -443,13 +454,14 @@ export class SliccApp extends ThemedElement {
       flex: 1;
     }
     :host([screen='tablet']) header sp-picker {
+      flex-shrink: 1000;
       min-width: calc(var(--swc-spacing-400) * 3);
     }
     :host([screen='tablet']) header sp-action-menu {
       flex-shrink: 0;
     }
     :host([screen='phone']) header .spacer,
-    :host([screen='phone']) header .view-label {
+    header[data-slim] .view-label {
       display: none;
     }
     :host([screen='tablet']) header slicc-dip-toolbar[data-tools] ~ sp-action-menu .view-label {
@@ -652,6 +664,7 @@ export class SliccApp extends ThemedElement {
     const height = this.#main?.getBoundingClientRect().height ?? 0;
     if (width > 0) {
       this.screen = screenClass(width);
+      this.slim = width < slimWidth;
       if (width !== this.#width || height !== this.#height) {
         this.#width = width;
         this.#height = height;
@@ -1315,7 +1328,7 @@ export class SliccApp extends ThemedElement {
     const light = tabsLight(state);
     if (!state || !light) return nothing;
     return html`<span id="tabs" class="tabs" tabindex="0" role="img" data-tabs data-role=${state.role} ?data-stalled=${state.stalled} data-skew=${state.skew ?? nothing} aria-label=${`${light.text}. ${light.tooltip}`}>
-        <swc-status-light size="s" variant=${light.variant}>${this.screen === 'phone' ? nothing : light.text}</swc-status-light>
+        <swc-status-light size="s" variant=${light.variant}>${this.slim ? nothing : light.text}</swc-status-light>
       </span>
       <swc-tooltip for="tabs" placement="bottom">${light.tooltip}</swc-tooltip>`;
   }
@@ -1326,7 +1339,7 @@ export class SliccApp extends ThemedElement {
     const light = remoteLight(networkStatus(port));
     if (!light) return nothing;
     return html`<swc-action-button id="remote" quiet size="s" data-remote=${light.mode} accessible-label=${light.tooltip} @click=${() => this.show('network')}>
-        <swc-status-light size="s" variant=${light.variant}>${this.screen === 'phone' ? nothing : light.text}</swc-status-light>
+        <swc-status-light size="s" variant=${light.variant}>${this.slim ? nothing : light.text}</swc-status-light>
       </swc-action-button>
       <swc-tooltip for="remote" placement="bottom">${light.tooltip}</swc-tooltip>`;
   }
@@ -1337,12 +1350,11 @@ export class SliccApp extends ThemedElement {
     const status = networkStatus(port);
     const [variant, state] = networkHealth[status.health];
     const label = networkLabel(status);
-    const content =
-      this.screen === 'phone'
-        ? networkIcon[status.health]
-        : status.health === 'ok'
-          ? 'Network'
-          : html`<swc-status-light size="s" variant=${variant}>Network<span class="state"> ${state.toLowerCase()}</span></swc-status-light>`;
+    const content = this.slim
+      ? networkIcon[status.health]
+      : status.health === 'ok'
+        ? 'Network'
+        : html`<swc-status-light size="s" variant=${variant}>Network<span class="state"> ${state.toLowerCase()}</span></swc-status-light>`;
     return html`<swc-action-button id="network" quiet size="s" data-network data-health=${status.health} accessible-label=${label} @click=${() => this.show('network')}>${content}</swc-action-button>
       <swc-tooltip for="network" placement="bottom">${status.detail ?? label}${status.tailnet?.state === 'running' ? ' Tailscale is connected.' : ''}</swc-tooltip>`;
   }
@@ -1376,7 +1388,7 @@ export class SliccApp extends ThemedElement {
     const paused = followPage(this.model?.follow?.state());
     return html`<div class=${`swc-theme swc-theme--sizeM swc-theme--${color}`}><sp-theme system="spectrum-two" color=${color} scale="medium">
       <div class="shell" ?data-alone=${lonely || !!paused} ?data-cramped=${this.#cramped} style=${this.#visible ? `block-size: ${this.#visible.height}px; transform: translateY(${this.#visible.top}px)` : nothing}>
-        <header>
+        <header ?data-slim=${this.slim}>
           <span class="brand">slicc</span>
           ${
             this.#offers('chat')
