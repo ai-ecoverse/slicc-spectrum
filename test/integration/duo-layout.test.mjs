@@ -486,3 +486,68 @@ test('a file shown on a desktop stays the active tab of its group when the windo
   await page.screenshot(new URL('narrowed-file.png', page.dir));
   assert.deepEqual(page.errors, []);
 });
+
+test('on an unfolded iPhone Duo a long word or link wraps in every kind of message, and the chat never scrolls sideways', async (t) => {
+  const page = await open(t, { width: 669, height: 840, touch: true });
+  await page.until(() => window.app.screen === 'tablet');
+  const seen = await page.evaluate(async () => {
+    const word = 'harbor_forecast_connection_settings_for_porto_lisbon_faro_braga_and_coimbra';
+    const url = `https://www.example.com/harbor/forecast/${'a1b2c3d4'.repeat(8)}`;
+    const text = (source) => ({ type: 'text', text: source });
+    const card = (fields) => ({ type: 'card', card: { tone: 'neutral', title: word, ...fields } });
+    const parts = {
+      word: text(`The ${word} entry.`),
+      url: text(`See ${url} for more.`),
+      link: text(`[${url}](${url})`),
+      heading: text(`## ${word}`),
+      list: text(`- ${word}`),
+      quote: text(`> ${word}`),
+      table: text(`| a | b |\n| --- | --- |\n| ${word} | ${word} |`),
+      thinking: { type: 'thinking', text: word },
+      plan: { type: 'plan', items: [word] },
+      check: { type: 'check', items: [{ text: word }] },
+      delegation: { type: 'delegation', kind: 'feed', scoop: word, text: word },
+      error: { type: 'error', message: word, detail: word },
+      tool: card({ variant: 'tool', badge: word, status: word, files: [word] }),
+      pr: card({
+        variant: 'pr',
+        number: 7,
+        branch: word,
+        checks: word,
+        additions: 1,
+        deletions: 1,
+        files: 1,
+      }),
+      light: card({ variant: 'light', detail: word }),
+    };
+    const agent = window.model.agent;
+    const messages = agent.messages.bind(agent);
+    let shown = null;
+    agent.messages = (id) => (id === 'cone-sliccy' ? [shown] : messages(id));
+    const wide = {};
+    for (const [id, part] of Object.entries(parts)) {
+      shown = { id, role: 'assistant', status: 'done', parts: [part], createdAt: Date.now() };
+      agent.emit('messages', 'cone-sliccy');
+      await window.chatPart().updateComplete;
+      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20)));
+      const log = window.chatPart('.log');
+      const there = !!log.querySelector(`[data-id=${id}]`);
+      const table = log.querySelector('.table');
+      wide[id] = {
+        there,
+        wider: log.scrollWidth - log.clientWidth,
+        ...(table ? { scrolls: table.scrollWidth > table.clientWidth } : {}),
+      };
+    }
+    return wide;
+  });
+  const fits = { there: true, wider: 0 };
+  assert.deepEqual(
+    seen,
+    Object.fromEntries(
+      Object.keys(seen).map((id) => [id, id === 'table' ? { ...fits, scrolls: true } : fits])
+    )
+  );
+  assert.equal(Object.keys(seen).length, 15);
+  assert.deepEqual(page.errors, []);
+});

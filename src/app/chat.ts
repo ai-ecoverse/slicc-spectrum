@@ -407,6 +407,10 @@ export class SliccChat extends ThemedElement {
         block-size: 0;
         margin-block-end: calc(-1 * var(--swc-spacing-400));
       }
+      .log,
+      .asks {
+        overflow-wrap: break-word;
+      }
       .asks {
         flex: 0 1 auto;
         min-block-size: 0;

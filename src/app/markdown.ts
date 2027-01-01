@@ -419,6 +419,9 @@ export function markdown(text: string, options: MarkdownOptions = {}): TemplateR
 }
 
 export const markdownCss = css`
+  .markdown {
+    overflow-wrap: break-word;
+  }
   .markdown :is(p, ul, ol, .table, pre, blockquote) {
     margin: var(--swc-spacing-200) 0;
   }
